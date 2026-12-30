@@ -1,15 +1,15 @@
 import { isSQLWrapper, type SQL, sql } from 'drizzle-orm'
 
 import { jsonBuild } from './operations/build.ts'
-import { jsonbParam } from './param.ts'
 import { jsonSource } from './source.ts'
 import type { SQLJSONExtractType, SQLJSONValue } from './types.ts'
+import { jsonbParam, maxFunctionArgs } from './values.ts'
 
 export const normalizeNullish = <T>(value: SQLJSONValue<T>): SQL<T> => {
   return sql<T>`coalesce(${jsonSource(value)}, 'null'::jsonb)`
 }
 
-export const jsonPathArgs = (path: string[]) => {
+const jsonPathArgs = (path: string[]) => {
   return sql.join(
     path.map((segment) => sql`${segment}`.inlineParams()),
     sql`,`,
@@ -20,9 +20,16 @@ export const jsonPathArray = (path: string[]) => {
   return sql`array[${jsonPathArgs(path)}]::text[]`
 }
 
+// Extraction also takes the document as its first argument. Keep the usual
+// expression-index form for paths that fit in the remaining slots.
+const extractArgs = (path: string[]) =>
+  path.length < maxFunctionArgs
+    ? jsonPathArgs(path)
+    : sql`variadic ${jsonPathArray(path)}`
+
 export const jsonExtract = (source: SQLJSONValue, path: string[]) => {
   if (path.length === 0) return sql`${jsonSource(source)}`
-  return sql`jsonb_extract_path(${jsonSource(source)}, ${jsonPathArgs(path)})`
+  return sql`jsonb_extract_path(${jsonSource(source)}, ${extractArgs(path)})`
 }
 
 export const jsonExtractText = (
@@ -30,7 +37,7 @@ export const jsonExtractText = (
   path: string[],
 ): SQL<string> => {
   if (path.length === 0) return sql<string>`(${jsonSource(source)} #>> '{}')`
-  return sql<string>`jsonb_extract_path_text(${jsonSource(source)}, ${jsonPathArgs(path)})`
+  return sql<string>`jsonb_extract_path_text(${jsonSource(source)}, ${extractArgs(path)})`
 }
 
 /**

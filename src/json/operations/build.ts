@@ -11,8 +11,8 @@ import {
 } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
-import { jsonbParam } from '../param.ts'
 import { jsonSource } from '../source.ts'
+import { jsonbArray, jsonbObject, jsonbParam } from '../values.ts'
 
 export type SQLJSONBuildMixedPrimitiveType = string | number | boolean | null
 
@@ -155,7 +155,7 @@ export function jsonBuild<T extends SQLJSONBuildMixedType>(
         const element = toJSONValue(v, String(index))
         return processValue(isOmitted(element) ? null : element)
       })
-      return sql`jsonb_build_array(${sql.join(processedElements, sql`,`)})`
+      return jsonbArray(processedElements)
     }
 
     // Handle objects with mixed JS/SQL values
@@ -167,7 +167,7 @@ export function jsonBuild<T extends SQLJSONBuildMixedType>(
           ([key, val]) =>
             sql`${sql`${key}`.inlineParams()}, ${processValue(val)}`,
         )
-      return sql`jsonb_build_object(${sql.join(processedEntries, sql`,`)})`
+      return jsonbObject(processedEntries)
     }
 
     // Handle primitive values
