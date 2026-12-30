@@ -1,8 +1,6 @@
 # JSON Access Helpers
 
-Read JSONB paths with the callable ref API: `json(source).path.$value` or `.$text`. Refs also support writes; see [ref.md](ref.md).
-
-`access(source)` (`json.access`, `jsonAccess`) is deprecated. It reads paths the same way; replace `json.access(source)` with `json(source)`.
+Use `json(source).profile.name.$value` for JSONB and `json(source).profile.name.$text` for text. See [ref.md](ref.md) for writes.
 
 ## Imports
 
@@ -25,7 +23,7 @@ const rows = await db
     firstTag: profile.user.preferences.tags[0].$value,
   })
   .from(users)
-  .where(eq(profile.user.preferences.theme.$value, 'dark'))
+  .where(eq(profile.user.preferences.theme.$text, 'dark'))
 ```
 
 ## Path Terminals
@@ -33,7 +31,9 @@ const rows = await db
 - `.$value` returns a typed JSONB SQL expression using `jsonb_extract_path(...)`.
 - `.$text` returns a typed text SQL expression using `jsonb_extract_path_text(...)`.
 
-Missing properties, JSON `null`, and SQL `NULL` sources decode as SQL `NULL`.
+Use `.$text` for equality with a plain string. For JSONB equality, use `eq(path.$value, json.build('dark'))`.
+
+Missing properties and SQL `NULL` sources return SQL `NULL`. For an explicit JSON `null`, `.$value` preserves JSONB null while `.$text` returns SQL `NULL`. Both decode to JavaScript `null`.
 
 ## Index Note
 

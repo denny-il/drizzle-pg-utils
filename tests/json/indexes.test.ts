@@ -5,8 +5,6 @@ import { jsonb, pgTable } from 'drizzle-orm/pg-core'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { json } from '../../src/index.ts'
-import { jsonAccess } from '../../src/json/operations/access.ts'
-import { jsonContains } from '../../src/json/operations/contains.ts'
 import { createDatabase, dialect, executeRows } from '../utils.ts'
 
 type IndexedJsonDocument = {
@@ -122,17 +120,17 @@ describe('JSONB index compatibility', () => {
   it('uses a default GIN index for root jsonb containment predicates', async () => {
     const { indexedTable, tableName } = await createSeededTable('gin')
     const indexName = `${tableName}_gin_idx`
-    const kindAccessor = jsonAccess(indexedTable.data).kind.$text
+    const kindAccessor = json(indexedTable.data).kind.$text
     const query = sql`
       select ${kindAccessor} as kind
       from ${indexedTable}
-      where ${jsonContains(indexedTable.data, { kind: 'alpha' })}
+      where ${json(indexedTable.data).$contains({ kind: 'alpha' })}
       limit 1
     `
     const countQuery = sql`
       select count(*)::int as match_count
       from ${indexedTable}
-      where ${jsonContains(indexedTable.data, { kind: 'alpha' })}
+      where ${json(indexedTable.data).$contains({ kind: 'alpha' })}
     `
 
     const [baselineCount] = await runQuery<{ match_count: number }>(countQuery)
@@ -155,7 +153,7 @@ describe('JSONB index compatibility', () => {
   it('uses a jsonb_path_ops GIN index for nested root containment predicates', async () => {
     const { indexedTable, tableName } = await createSeededTable('path')
     const indexName = `${tableName}_path_idx`
-    const emailAccessor = jsonAccess(indexedTable.data).profile.email.$text
+    const emailAccessor = json(indexedTable.data).profile.email.$text
     const query = sql`
       select ${emailAccessor} as email
       from ${indexedTable}
@@ -188,12 +186,12 @@ describe('JSONB index compatibility', () => {
     expect(indexedRow?.email).toBe('user42@example.com')
   })
 
-  it('uses a btree expression index built from a jsonAccess $text expression', async () => {
+  it('uses a btree expression index built from a $text expression', async () => {
     const { indexedTable, tableName } = await createSeededTable('text')
     const indexName = `${tableName}_email_idx`
-    const emailAccessor = jsonAccess(indexedTable.data).profile.email.$text
+    const emailAccessor = json(indexedTable.data).profile.email.$text
     const indexExpression = dialect.sqlToQuery(
-      jsonAccess(sql<IndexedJsonDocument>`data`).profile.email.$text,
+      json(sql<IndexedJsonDocument>`data`).profile.email.$text,
     ).sql
     const query = sql`
       select ${emailAccessor} as email
@@ -224,14 +222,14 @@ describe('JSONB index compatibility', () => {
     ])
   })
 
-  it('uses a GIN expression index built from a jsonAccess $value expression', async () => {
+  it('uses a GIN expression index built from a $value expression', async () => {
     const { indexedTable, tableName } = await createSeededTable('value')
     const indexName = `${tableName}_tags_idx`
-    const tagsAccessor = jsonAccess(indexedTable.data).tags.$value
-    const firstTagName = jsonAccess(indexedTable.data).tags['0'].name.$text
-    const secondTagName = jsonAccess(indexedTable.data).tags['1'].name.$text
+    const tagsAccessor = json(indexedTable.data).tags.$value
+    const firstTagName = json(indexedTable.data).tags['0'].name.$text
+    const secondTagName = json(indexedTable.data).tags['1'].name.$text
     const indexExpression = dialect.sqlToQuery(
-      jsonAccess(sql<IndexedJsonDocument>`data`).tags.$value,
+      json(sql<IndexedJsonDocument>`data`).tags.$value,
     ).sql
     const query = sql`
       select
@@ -268,33 +266,8 @@ describe('JSONB index compatibility', () => {
     )
   })
 
-  it('uses a full-column GIN index for jsonContains nested predicates', async () => {
+  it('uses a full-column GIN index for nested $contains predicates', async () => {
     const { indexedTable, tableName } = await createSeededTable('contains')
-    const indexName = `${tableName}_gin_idx`
-    const emailAccessor = jsonAccess(indexedTable.data).profile.email.$text
-    const query = sql`
-      select ${emailAccessor} as email
-      from ${indexedTable}
-      where ${jsonContains(indexedTable.data).profile.$contains({
-        email: 'user42@example.com',
-      })}
-    `
-
-    expect(await runQuery<{ email: string }>(query)).toEqual([
-      { email: 'user42@example.com' },
-    ])
-
-    await executeRaw(
-      `create index "${indexName}" on "${tableName}" using gin (data);`,
-    )
-
-    const plan = await explainQuery(query)
-
-    expect(findIndexNames(plan)).toContain(indexName)
-  })
-
-  it('uses a full-column GIN index for ref nested containment predicates', async () => {
-    const { indexedTable, tableName } = await createSeededTable('ref_contains')
     const indexName = `${tableName}_gin_idx`
     const data = json(indexedTable.data)
     const emailAccessor = data.profile.email.$text
@@ -319,14 +292,14 @@ describe('JSONB index compatibility', () => {
     expect(findIndexNames(plan)).toContain(indexName)
   })
 
-  it('uses a full-column jsonb_path_ops index for jsonContains array predicates', async () => {
+  it('uses a full-column jsonb_path_ops index for array $contains predicates', async () => {
     const { indexedTable, tableName } = await createSeededTable('array')
     const indexName = `${tableName}_path_idx`
-    const firstTagName = jsonAccess(indexedTable.data).tags['0'].name.$text
+    const firstTagName = json(indexedTable.data).tags['0'].name.$text
     const query = sql`
       select ${firstTagName} as first_tag_name
       from ${indexedTable}
-      where ${jsonContains(indexedTable.data).tags.$contains([{ name: 'tag7' }])}
+      where ${json(indexedTable.data).tags.$contains([{ name: 'tag7' }])}
       order by ${firstTagName}
     `
 

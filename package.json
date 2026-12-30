@@ -33,10 +33,30 @@
       "import": "./src/json/index.ts",
       "module-sync": "./src/json/index.ts"
     },
-    "./json/*": {
-      "types": "./src/json/operations/*.ts",
-      "import": "./src/json/operations/*.ts",
-      "module-sync": "./src/json/operations/*.ts"
+    "./json/array": {
+      "types": "./src/json/operations/array.ts",
+      "import": "./src/json/operations/array.ts",
+      "module-sync": "./src/json/operations/array.ts"
+    },
+    "./json/build": {
+      "types": "./src/json/operations/build.ts",
+      "import": "./src/json/operations/build.ts",
+      "module-sync": "./src/json/operations/build.ts"
+    },
+    "./json/coalesce": {
+      "types": "./src/json/operations/coalesce.ts",
+      "import": "./src/json/operations/coalesce.ts",
+      "module-sync": "./src/json/operations/coalesce.ts"
+    },
+    "./json/merge": {
+      "types": "./src/json/operations/merge.ts",
+      "import": "./src/json/operations/merge.ts",
+      "module-sync": "./src/json/operations/merge.ts"
+    },
+    "./json/ref": {
+      "types": "./src/json/operations/ref.ts",
+      "import": "./src/json/operations/ref.ts",
+      "module-sync": "./src/json/operations/ref.ts"
     },
     "./temporal": {
       "types": "./src/temporal/index.ts",
@@ -66,10 +86,30 @@
         "import": "./dist/json/index.js",
         "module-sync": "./dist/json/index.js"
       },
-      "./json/*": {
-        "types": "./dist/json/operations/*.d.ts",
-        "import": "./dist/json/operations/*.js",
-        "module-sync": "./dist/json/operations/*.js"
+      "./json/array": {
+        "types": "./dist/json/operations/array.d.ts",
+        "import": "./dist/json/operations/array.js",
+        "module-sync": "./dist/json/operations/array.js"
+      },
+      "./json/build": {
+        "types": "./dist/json/operations/build.d.ts",
+        "import": "./dist/json/operations/build.js",
+        "module-sync": "./dist/json/operations/build.js"
+      },
+      "./json/coalesce": {
+        "types": "./dist/json/operations/coalesce.d.ts",
+        "import": "./dist/json/operations/coalesce.js",
+        "module-sync": "./dist/json/operations/coalesce.js"
+      },
+      "./json/merge": {
+        "types": "./dist/json/operations/merge.d.ts",
+        "import": "./dist/json/operations/merge.js",
+        "module-sync": "./dist/json/operations/merge.js"
+      },
+      "./json/ref": {
+        "types": "./dist/json/operations/ref.d.ts",
+        "import": "./dist/json/operations/ref.js",
+        "module-sync": "./dist/json/operations/ref.js"
       },
       "./temporal": {
         "types": "./dist/temporal/index.d.ts",

@@ -1,13 +1,11 @@
 # JSON Update Helpers
 
-Prefer the callable ref API for updates: `json(source).path.$set(...)` for one write and `json(source).$pipe(...)` for chained writes. See [ref.md](ref.md) for the full ref API. `set(...)` and `setPipe(...)` are deprecated.
+Use `json(source).profile.name.$set(value)` for one write and `json(source).$pipe(...steps)` for chained writes. See [ref.md](ref.md) for the full ref API.
 
 ## Imports
 
 ```typescript
 import { json } from '@denny-il/drizzle-pg-utils'
-import { pipe, set } from '@denny-il/drizzle-pg-utils/json'
-import { jsonSet } from '@denny-il/drizzle-pg-utils/json/set'
 ```
 
 ## Single Path Update
@@ -78,16 +76,3 @@ await db.update(users).set({
 ```
 
 For SQL expression conversion details and trust boundaries, see [build-coalesce-merge.md](build-coalesce-merge.md).
-
-## Deprecated Builders
-
-`json.set(source)` is deprecated. Replace it with `json(source)`; `.$set(...)` and `.$default(...)` keep the same signatures:
-
-```typescript
-// Before
-json.set(users.profile).user.preferences.theme.$set('dark')
-// After
-json(users.profile).user.preferences.theme.$set('dark')
-```
-
-`json.setPipe(source, ...ops)` is deprecated. Migrate to `json(source).$pipe(...)` or `json.pipe(source, ...ops)`; the step signature is unchanged.

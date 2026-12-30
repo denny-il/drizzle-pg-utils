@@ -1,4 +1,5 @@
 import { isSQLWrapper, type SQL, sql } from 'drizzle-orm'
+import { integer, jsonb, pgTable } from 'drizzle-orm/pg-core'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import { json } from '../../src/index.ts'
@@ -23,13 +24,18 @@ describe('JSON Ref API', () => {
   const profileSql = `'{"user":{"id":1,"name":"John","preferences":{"theme":"dark","notifications":true,"tags":["tag1"]}}}'::jsonb`
   const profileExpr = sql<Profile>`${sql.raw(profileSql)}`
 
-  it('keeps existing helpers attached to the ref root', () => {
-    expect(typeof json).toBe('function')
-    expect(json.access).toBeDefined()
-    expect(json.set).toBeDefined()
-    expect(json.setPipe).toBeDefined()
-    expect(json.contains).toBeDefined()
-    expect(json.arrayPush).toBeDefined()
+  it('keeps former helper names available as ordinary JSON keys', () => {
+    const ref = json(
+      json.build({ access: { set: 1 }, contains: { setPipe: 'ok' } }),
+    )
+    expectTypeOf(ref.access.set.$value).toEqualTypeOf<SQL<number>>()
+    expectTypeOf(ref.contains.setPipe.$text).toEqualTypeOf<SQL<string>>()
+    expect(dialect.sqlToQuery(ref.access.set.$value).sql).toContain(
+      "'access','set'",
+    )
+    expect(dialect.sqlToQuery(ref.contains.setPipe.$text).sql).toContain(
+      "'contains','setPipe'",
+    )
   })
 
   it('generates access SQL from one path proxy', () => {
@@ -405,8 +411,30 @@ describe('JSON Ref API', () => {
       sql<{ tags: string[] }>`'{"tags":["tag1"]}'::jsonb`,
     )
     const nullableProfile = json(sql<Profile | null>`NULL::jsonb`)
+    const items = json(sql<{ name: string }[]>`'[]'::jsonb`)
+    const defaultItem = items[0].$default({ name: 'first' })
+    const columns = pgTable('merge_inputs', {
+      id: integer(),
+      data: jsonb().$type<Profile>().notNull(),
+    })
+    function overlay(flag: boolean) {
+      return profile.$merge(flag ? { extra: 1 } : columns.data)
+    }
+    expectTypeOf(overlay).returns.toEqualTypeOf<SQL<Profile>>()
+    const unchecked = JSON.parse('{"user":"lost"}')
 
+    expectTypeOf(json.build(unchecked)).toEqualTypeOf<SQL<unknown>>()
+    expectTypeOf(profile.$merge(unchecked)).toEqualTypeOf<SQL<unknown>>()
     expectTypeOf(profile.user.id.$value).toEqualTypeOf<SQL<number>>()
+    expectTypeOf(profile.$contains({ user: { id: 1 } })).toEqualTypeOf<
+      SQL<boolean>
+    >()
+    expectTypeOf(
+      profile.$contains(nullableProfile.user.name.$set('Ada')),
+    ).toEqualTypeOf<SQL<boolean | null>>()
+    expectTypeOf(
+      items.$pipe((s) => s[0].$default({ name: 'first' })),
+    ).toEqualTypeOf<SQL<{ name: string }[]>>()
     expectTypeOf(profile.user.name.$text).toEqualTypeOf<SQL<string>>()
     expectTypeOf(profile.user.preferences.theme.$value).toEqualTypeOf<
       SQL<'light' | 'dark' | null>
@@ -462,7 +490,7 @@ describe('JSON Ref API', () => {
     >()
 
     // Never called: `pnpm check:type` verifies the expected errors.
-    const _expectTypeErrors = (value: typeof profile) => {
+    const _expectTypeErrors = (value: typeof profile, flag: boolean) => {
       // @ts-expect-error array elements are not declared nullable.
       nullableLeaf.tags[0].$set(null)
       // @ts-expect-error non-nullable leaves reject null.
@@ -475,6 +503,22 @@ describe('JSON Ref API', () => {
       value.user.preferences.tags.$push(123)
       // @ts-expect-error array-index containment is not supported.
       value.user.preferences.tags[0].$contains('tag7')
+      // @ts-expect-error defaulting an element cannot enable positional containment.
+      defaultItem.name.$contains('first')
+      // @ts-expect-error the root has no such key.
+      value.$contains({ user: { id: 1 }, extra: true })
+      // @ts-expect-error a top-level SQL merge operand must be JSONB.
+      value.$merge(columns.id)
+      // @ts-expect-error an integer column is still invalid in a union.
+      value.$merge(flag ? { extra: 1 } : columns.id)
+      // @ts-expect-error an untyped SQL expression could change the document shape.
+      value.$pipe((s) => s.$merge(sql`null`))
+      // @ts-expect-error the next pipe step requires the original document shape.
+      value.$pipe((s) => s.$merge({ user: 'lost' }))
+      // @ts-expect-error every conditional branch must retain the document shape.
+      value.$pipe((s) => s.$merge(flag ? { user: 'lost' } : { metadata: {} }))
+      // @ts-expect-error unchecked JSON could replace the required user object.
+      value.$pipe((s) => s.$merge(unchecked))
       // @ts-expect-error array-index descendant containment is not supported.
       value.user.preferences.tags[0].length.$contains(4)
       // @ts-expect-error SQL containment values are only supported at root.

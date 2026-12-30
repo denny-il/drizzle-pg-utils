@@ -1,8 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 
-import { setPipe } from '../../src/json/index.ts'
-import { jsonSetPipe } from '../../src/json/operations/set.ts'
+import { json, pipe } from '../../src/json/index.ts'
 import { createDatabase, dialect, executeQuery } from '../utils.ts'
 
 const quotedSqlString = (value: string) => `'${value.replaceAll("'", "''")}'`
@@ -40,7 +39,7 @@ const expectNoExecutableInjection = (query: string) => {
   expect(structuralSql).not.toContain('select 1')
 }
 
-describe('jsonSetPipe SQL injection hardening', () => {
+describe('JSON pipe SQL injection hardening', () => {
   const baseValue = sql<Record<string, any>>`'{}'::jsonb`
   const pathOne = "profile'::text]); select pg_sleep(1); --"
   const pathTwo = "avatar\\'); drop table users; --"
@@ -51,7 +50,7 @@ describe('jsonSetPipe SQL injection hardening', () => {
   const maliciousObjectKey = "k'); drop table users; --"
 
   it('quotes chained malicious path segments as JSON path values', () => {
-    const result = jsonSetPipe(baseValue, (setter) =>
+    const result = json.pipe(baseValue, (setter) =>
       (setter as any)[pathOne][pathTwo][pathThree].$set('safe-value'),
     )
 
@@ -65,8 +64,8 @@ describe('jsonSetPipe SQL injection hardening', () => {
     expectNoExecutableInjection(query.sql)
   })
 
-  it('keeps malicious alias values and defaults in params', () => {
-    const result = setPipe(baseValue, (setter) =>
+  it('keeps values and defaults parameterized through standalone pipe', () => {
+    const result = pipe(baseValue, (setter) =>
       (setter as any)[defaultPath]
         .$default({ [maliciousObjectKey]: maliciousDefault })
         [maliciousObjectKey].$set(maliciousValue),
@@ -96,12 +95,12 @@ describe('jsonSetPipe SQL injection hardening', () => {
     const rawCreateMissing = sql.raw('true); drop table users; --')
 
     const setQuery = dialect.sqlToQuery(
-      jsonSetPipe(baseValue, (setter) =>
+      json.pipe(baseValue, (setter) =>
         (setter as any).field.$set('safe-value', rawCreateMissing),
       ),
     )
     const defaultQuery = dialect.sqlToQuery(
-      jsonSetPipe(baseValue, (setter) =>
+      json.pipe(baseValue, (setter) =>
         (setter as any).field
           .$default('safe-value', 0 as any)
           .leaf.$set('safe'),
@@ -125,7 +124,7 @@ describe('jsonSetPipe SQL injection hardening', () => {
 
   it('keeps SQLWrapper values parameterized across multiple operations', () => {
     const wrapperValue = "wrapped'); select pg_sleep(1); --"
-    const result = jsonSetPipe(
+    const result = json.pipe(
       baseValue,
       (setter) => (setter as any).bare.$set(sql`${wrapperValue}`),
       (setter) => (setter as any).expr.$set(sql`lower(${wrapperValue})`),
@@ -155,7 +154,7 @@ describe('jsonSetPipe SQL injection hardening', () => {
 
     const result = await executeQuery(
       db,
-      jsonSetPipe(
+      json.pipe(
         source,
         (setter) =>
           (setter as any)[pathOne][pathTwo][pathThree].$set(maliciousValue),

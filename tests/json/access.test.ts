@@ -1,10 +1,7 @@
 import { type SQL, sql } from 'drizzle-orm'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import {
-  jsonAccess,
-  type SQLJSONAccess,
-} from '../../src/json/operations/access.ts'
+import { json } from '../../src/index.ts'
 import type { SQLJSONExtractType } from '../../src/json/types.ts'
 import { dialect, table } from '../utils.ts'
 
@@ -30,7 +27,7 @@ describe('JSON Accessor', () => {
 
   describe('Basic Property Access', () => {
     it('generates correct SQL for root access', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const query = dialect.sqlToQuery(accessor.$value)
 
       // Root access should just return the source directly
@@ -39,7 +36,7 @@ describe('JSON Accessor', () => {
     })
 
     it('generates correct SQL for property access', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const userAccess = accessor.user.$value
       const query = dialect.sqlToQuery(userAccess)
 
@@ -47,19 +44,17 @@ describe('JSON Accessor', () => {
       expect(query.sql).toBe(`jsonb_extract_path(${jsonObjectSql}, 'user')`)
     })
 
-    it('supports the $$ syntax for path extraction', () => {
-      const accessor = jsonAccess(jsonObject)
-      const pathSQL = accessor.$value
-      const query = dialect.sqlToQuery(pathSQL)
+    it('extracts root text without adding a path segment', () => {
+      const query = dialect.sqlToQuery(json(jsonObject).$text)
 
       expect(query.params).toEqual([])
-      expect(query.sql).toBe(jsonObjectSql)
+      expect(query.sql).toBe(`(${jsonObjectSql} #>> '{}')`)
     })
   })
 
   describe('Nested Property Access', () => {
     it('accesses nested object properties', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const nameAccess = accessor.user.name.$value
       const query = dialect.sqlToQuery(nameAccess)
 
@@ -70,7 +65,7 @@ describe('JSON Accessor', () => {
     })
 
     it('accesses deeply nested properties', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const themeAccess = accessor.user.profile.preferences.theme.$value
       const query = dialect.sqlToQuery(themeAccess)
 
@@ -81,7 +76,7 @@ describe('JSON Accessor', () => {
     })
 
     it('handles array access', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const tagsAccess = accessor.tags.$value
       const query = dialect.sqlToQuery(tagsAccess)
 
@@ -92,51 +87,48 @@ describe('JSON Accessor', () => {
 
   describe('Type Safety', () => {
     it('has correct types for accessor', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
 
-      // Test with SQLjsonAccess type
-      expectTypeOf(accessor).toEqualTypeOf<SQLJSONAccess<SQL<JsonType>>>()
+      expectTypeOf(accessor.$value).toEqualTypeOf<SQL<JsonType>>()
     })
 
     it('preserves type information through chaining', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
 
       // Test nested property access types
-      expectTypeOf(accessor.user).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['user']>>
+      expectTypeOf(accessor.user.$value).toEqualTypeOf<SQL<JsonType['user']>>()
+
+      expectTypeOf(accessor.user.name.$value).toEqualTypeOf<
+        SQL<JsonType['user']['name']>
       >()
 
-      expectTypeOf(accessor.user.name).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['user']['name']>>
-      >()
-
-      expectTypeOf(accessor.tags).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['tags']>>
-      >()
+      expectTypeOf(accessor.tags.$value).toEqualTypeOf<SQL<JsonType['tags']>>()
     })
 
     it('handles deeply nested property types', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
 
-      expectTypeOf(accessor.user.profile).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['user']['profile']>>
+      expectTypeOf(accessor.user.profile.$value).toEqualTypeOf<
+        SQL<JsonType['user']['profile']>
       >()
 
-      expectTypeOf(accessor.user.profile.preferences).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['user']['profile']['preferences']>>
+      expectTypeOf(accessor.user.profile.preferences.$value).toEqualTypeOf<
+        SQL<JsonType['user']['profile']['preferences']>
       >()
 
-      expectTypeOf(accessor.user.profile.preferences.theme).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['user']['profile']['preferences']['theme']>>
+      expectTypeOf(
+        accessor.user.profile.preferences.theme.$value,
+      ).toEqualTypeOf<
+        SQL<JsonType['user']['profile']['preferences']['theme']>
       >()
 
-      expectTypeOf(accessor.metadata).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['metadata']>>
+      expectTypeOf(accessor.metadata.$value).toEqualTypeOf<
+        SQL<JsonType['metadata']>
       >()
     })
 
     it('treats $value as json output and $text as text output', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
 
       expectTypeOf(accessor.user.id.$value).toEqualTypeOf<SQL<number>>()
       expectTypeOf(
@@ -149,7 +141,7 @@ describe('JSON Accessor', () => {
     })
 
     it('treats readonly array element access as nullable', () => {
-      const accessor = jsonAccess(
+      const accessor = json(
         sql<{ items: readonly string[] }>`'{"items": ["a"]}'::jsonb`,
       )
       const itemValue = accessor.items[0].$value
@@ -165,7 +157,7 @@ describe('JSON Accessor', () => {
     it('handles nullable JSON values', () => {
       type JsonType = { prop?: string | null }
       const nullableJson = sql<JsonType>`'{"prop": null}'::jsonb`
-      const accessor = jsonAccess(nullableJson)
+      const accessor = json(nullableJson)
       const propAccess = accessor.prop
       const query = dialect.sqlToQuery(propAccess.$value)
 
@@ -173,39 +165,35 @@ describe('JSON Accessor', () => {
       expect(query.sql).toBe(
         `jsonb_extract_path('{"prop": null}'::jsonb, 'prop')`,
       )
-      expectTypeOf(propAccess).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['prop'] | null>>
-      >()
+      expectTypeOf(propAccess.$value).toEqualTypeOf<SQL<string | null>>()
     })
 
     it('works with empty object', () => {
       type JsonType = {}
       const emptyJson = sql<JsonType>`'{}'::jsonb`
-      const accessor = jsonAccess(emptyJson)
+      const accessor = json(emptyJson)
       const query = dialect.sqlToQuery(accessor.$value)
 
       expect(query.params).toEqual([])
       expect(query.sql).toBe(`'{}'::jsonb`)
-      expectTypeOf(accessor).toEqualTypeOf<SQLJSONAccess<SQL<JsonType>>>()
+      expectTypeOf(accessor.$value).toEqualTypeOf<SQL<JsonType>>()
     })
 
-    it('handles dynamic property names', () => {
-      const accessor = jsonAccess(jsonObject)
-      const metadataAccess = accessor.metadata
+    it('reads dynamic property names through $key', () => {
+      const accessor = json(jsonObject)
+      const metadataAccess = accessor.$key('metadata')
       const query = dialect.sqlToQuery(metadataAccess.$value)
 
       expect(query.params).toEqual([])
       expect(query.sql).toBe(`jsonb_extract_path(${jsonObjectSql}, 'metadata')`)
 
-      expectTypeOf(metadataAccess).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['metadata']>>
-      >()
+      expectTypeOf(metadataAccess.$value).toEqualTypeOf<SQL<unknown>>()
     })
   })
 
   describe('SQL Generation', () => {
     it('generates inline parameters correctly', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const nestedAccess = accessor.user.profile.avatar
       const query = dialect.sqlToQuery(nestedAccess.$value)
 
@@ -214,11 +202,11 @@ describe('JSON Accessor', () => {
         `jsonb_extract_path(${jsonObjectSql}, 'user','profile','avatar')`,
       )
 
-      expectTypeOf(nestedAccess).toEqualTypeOf<SQLJSONAccess<SQL<string>>>()
+      expectTypeOf(nestedAccess.$value).toEqualTypeOf<SQL<string>>()
     })
 
     it('builds correct path arrays', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const deepAccess = accessor.user.profile.preferences
       const query = dialect.sqlToQuery(deepAccess.$value)
 
@@ -227,35 +215,13 @@ describe('JSON Accessor', () => {
         `jsonb_extract_path(${jsonObjectSql}, 'user','profile','preferences')`,
       )
 
-      expectTypeOf(deepAccess).toEqualTypeOf<
-        SQLJSONAccess<SQL<JsonType['user']['profile']['preferences']>>
+      expectTypeOf(deepAccess.$value).toEqualTypeOf<
+        SQL<JsonType['user']['profile']['preferences']>
       >()
     })
 
-    it('generates correct SQL for $value access', () => {
-      const accessor = jsonAccess(jsonObject)
-      const nameValue = accessor.user.name.$value
-      const query = dialect.sqlToQuery(nameValue)
-
-      expect(query.params).toEqual([])
-      expect(query.sql).toBe(
-        `jsonb_extract_path(${jsonObjectSql}, 'user','name')`,
-      )
-    })
-
-    it('handles $value for nested properties', () => {
-      const accessor = jsonAccess(jsonObject)
-      const themeValue = accessor.user.profile.preferences.theme.$value
-      const query = dialect.sqlToQuery(themeValue)
-
-      expect(query.params).toEqual([])
-      expect(query.sql).toBe(
-        `jsonb_extract_path(${jsonObjectSql}, 'user','profile','preferences','theme')`,
-      )
-    })
-
     it('generates correct SQL for $text access', () => {
-      const accessor = jsonAccess(jsonObject)
+      const accessor = json(jsonObject)
       const nameText = accessor.user.name.$text
       const query = dialect.sqlToQuery(nameText)
 
@@ -265,10 +231,10 @@ describe('JSON Accessor', () => {
       )
     })
 
-    it('parameterizes path segments with special characters', () => {
-      const accessor = jsonAccess(jsonObject) as any
+    it('escapes path segments with special characters', () => {
+      const accessor = json(jsonObject)
       const key = "weird'key"
-      const keyValue = accessor[key].$value
+      const keyValue = accessor.$key(key).$value
       const query = dialect.sqlToQuery(keyValue)
 
       expect(query.params).toEqual([])
@@ -279,18 +245,8 @@ describe('JSON Accessor', () => {
   })
 
   describe('Table Column Integration', () => {
-    it('should work with actual table columns', () => {
-      const accessor = jsonAccess(table.jsoncol)
-      const someAccess = accessor.some.$value
-      const query = dialect.sqlToQuery(someAccess)
-
-      // Should generate correct SQL for table column access
-      expect(query.params).toEqual([])
-      expect(query.sql).toBe(`jsonb_extract_path("test"."jsoncol", 'some')`)
-    })
-
     it('should handle $value access on table columns', () => {
-      const accessor = jsonAccess(table.jsoncol)
+      const accessor = json(table.jsoncol)
       const someValue = accessor.some.$value
       const query = dialect.sqlToQuery(someValue)
 
@@ -299,7 +255,7 @@ describe('JSON Accessor', () => {
     })
 
     it('should handle $text access on table columns', () => {
-      const accessor = jsonAccess(table.jsoncol)
+      const accessor = json(table.jsoncol)
       const someText = accessor.some.$text
       const query = dialect.sqlToQuery(someText)
 

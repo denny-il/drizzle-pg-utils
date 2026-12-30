@@ -62,19 +62,31 @@ type SQLJSONBuildColumnType<T extends AnyPgColumn> =
   | SQLJSONColumnData<T>
   | (T['_']['notNull'] extends true ? never : null)
 
-export type SQLJSONBuildUnwrapType<T extends SQLJSONBuildMixedType> = T extends
-  | SQL<infer U>
-  | SQL.Aliased<infer U>
-  ? U
-  : T extends AnyPgColumn
-    ? SQLJSONBuildColumnType<T>
-    : T extends SQLWrapper
-      ? unknown
-      : T extends Array<SQLJSONBuildMixedType>
-        ? Array<SQLJSONBuildUnwrapType<T[number]>>
-        : T extends { [key: string]: SQLJSONBuildMixedType }
+// Stop at the full recursive input union. For concrete inputs, preserve
+// tuples and use the document's field types for untyped SQL in a ref merge.
+export type SQLJSONBuildUnwrapType<
+  T,
+  Schema = unknown,
+> = SQLJSONBuildMixedType extends T
+  ? unknown
+  : T extends SQL<infer U> | SQL.Aliased<infer U>
+    ? unknown extends U
+      ? Schema
+      : U
+    : T extends AnyPgColumn
+      ? SQLJSONBuildColumnType<T>
+      : T extends SQLWrapper<infer U>
+        ? U
+        : T extends object
           ? {
-              [K in keyof T]: SQLJSONBuildUnwrapType<T[K]>
+              [K in keyof T]: SQLJSONBuildUnwrapType<
+                T[K],
+                K extends keyof NonNullable<Schema>
+                  ? NonNullable<Schema>[K]
+                  : NonNullable<Schema> extends readonly (infer Element)[]
+                    ? Element
+                    : unknown
+              >
             }
           : T
 

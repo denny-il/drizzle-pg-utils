@@ -27,9 +27,9 @@ const rows = await db
 ```typescript
 await db.update(users).set({
   profile: json(users.profile).$pipe(
-    (s) => s.user.preferences.$default({ theme: 'light', tags: [] }),
+    (s) => s.user.preferences.$default({ theme: 'light' }),
     (s) => s.user.preferences.theme.$set('dark'),
-    (s) => s.user.preferences.tags['0'].$set('intro'),
+    (s) => s.user.preferences.tags.$default([])[0]!.$set('intro'),
   ),
 })
 ```
@@ -70,7 +70,7 @@ This example uses the root namespace import for consistency.
 
 ```typescript
 import { json } from '@denny-il/drizzle-pg-utils'
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { jsonb, pgTable, serial, text } from 'drizzle-orm/pg-core'
 
 type Profile = {
@@ -78,7 +78,7 @@ type Profile = {
     name: string
     preferences?: { theme: 'light' | 'dark'; tags?: string[] }
   }
-  metadata?: { lastLogin?: string }
+  metadata?: { lastLogin?: string; importedAt?: string; source?: string }
 }
 
 const users = pgTable('users', {
@@ -95,15 +95,15 @@ const darkUsers = await db
     theme: profile.user.preferences.theme.$value,
   })
   .from(users)
-  .where(eq(profile.user.preferences.theme.$value, 'dark'))
+  .where(eq(profile.user.preferences.theme.$text, 'dark'))
 
 await db
   .update(users)
   .set({
     profile: json(users.profile).$pipe(
-      (s) => s.user.preferences.$default({ theme: 'light', tags: [] }),
+      (s) => s.user.preferences.$default({ theme: 'light' }),
       (s) => s.user.preferences.theme.$set('dark'),
-      (s) => s.user.preferences.tags['0'].$set('intro'),
+      (s) => s.user.preferences.tags.$default([])[0]!.$set('intro'),
       (s) => s.metadata.$default({}).lastLogin.$set('2026-03-15T09:30:00Z'),
     ),
   })
@@ -128,8 +128,10 @@ const darkUsers = await db
     theme: profile.user.preferences.theme.$value,
   })
   .from(users)
-  .where(eq(profile.user.preferences.theme.$value, 'dark'))
+  .where(eq(profile.user.preferences.theme.$text, 'dark'))
 ```
+
+Use `.$text` to compare a JSON string with a plain string. For JSONB equality, encode the right side too, as in `eq(profile.user.preferences.theme.$value, json.build('dark'))`.
 
 ### Update nested JSONB values atomically
 
@@ -138,10 +140,10 @@ await db
   .update(users)
   .set({
     profile: json(users.profile).$pipe(
-      (s) => s.user.preferences.$default({ theme: 'light', tags: [] }),
+      (s) => s.user.preferences.$default({ theme: 'light' }),
       (s) => s.user.name.$set('Jane'),
       (s) => s.user.preferences.theme.$set('dark'),
-      (s) => s.user.preferences.tags['0'].$set('intro'),
+      (s) => s.user.preferences.tags.$default([])[0]!.$set('intro'),
     ),
   })
   .where(eq(users.id, darkUsers[0]!.id))
@@ -185,6 +187,32 @@ await db
   .where(eq(users.id, darkUsers[0]!.id))
 ```
 
+For `.$merge(...)`, pass a JavaScript object directly or supply a SQL expression that returns JSONB. Use `json.build(...)` to convert a SQL scalar. If you already have serialized JSON, cast it through text to avoid double encoding with postgres-js.
+
+```typescript
+profile.$merge({ metadata: { source: 'api' } })
+json(sql<string[]>`'[]'::jsonb`).$merge(json.build(sql<string>`lower('INTRO')`))
+profile.$merge(sql`${serializedDocument}::text::jsonb`)
+```
+
+Root merges use PostgreSQL’s shallow `||` semantics. Merging an object into a SQL `NULL` document yields `[null, overlay]`. For an object result, supply a valid fallback before merging.
+
+```typescript
+const fallback: Profile = { user: { name: 'New User' } }
+const initialized = json.coalesce(users.profile, fallback)
+const updated = json(initialized).$merge({ metadata: { source: 'api' } })
+```
+
+A nested `.$merge(...)` starts missing or null targets as `{}` and keeps the declared document type. Keep nested changes compatible with the schema.
+
+### Updating TypeScript callers
+
+- A write through a nullable column can return `SQL<T | null>`. Handle the null result or initialize the column with `json.coalesce(...)`.
+- A containment predicate with a nullable SQL operand can return `SQL<boolean | null>`. A missing path in a non-null document still returns `false`.
+- Each `.$pipe(...)` step must produce the original document shape. If a root merge changes that shape, perform it after the pipe. Use `json.merge(...)` to infer added keys and `sql<T>` to declare the shape of a computed JSONB operand.
+- `json.build(...)` and root `.$merge(...)` infer `SQL<unknown>` for an input typed as `any`, such as the result of `JSON.parse(...)`. Validate the parsed value and give it a concrete type before using it in a pipe. An untyped SQL expression passed directly to a root `.$merge(...)` also produces `SQL<unknown>`.
+- If a helper accepts a generic `V extends SQLJSONRef<SQL<Doc>>`, pass `patch.getSQL()` to `.$merge(...)`. A parameter declared directly as `SQLJSONRef<SQL<Doc>>` can be passed as `.$merge(patch)`.
+
 ### Update JSON arrays
 
 ```typescript
@@ -200,22 +228,38 @@ await db
   .where(eq(users.id, darkUsers[0]!.id))
 ```
 
+## Migrating JSON helpers
+
+Version 0.10 removes four JSON helpers deprecated in 0.9. Import `json` from `@denny-il/drizzle-pg-utils` or `@denny-il/drizzle-pg-utils/json`. Keep the path and choose the operation at the end.
+
+| In 0.9                                                  | In 0.10                                             |
+| ------------------------------------------------------- | --------------------------------------------------- |
+| `json.access(source).profile.name.$value`               | `json(source).profile.name.$value`                  |
+| `json.access(source).profile.name.$text`                | `json(source).profile.name.$text`                   |
+| `json.set(source).profile.name.$set(value)`             | `json(source).profile.name.$set(value)`             |
+| `json.set(source).prefs.$default({}).theme.$set(value)` | `json(source).prefs.$default({}).theme.$set(value)` |
+| `json.setPipe(source, ...steps)`                        | `json(source).$pipe(...steps)`                      |
+| `json.contains(source, value)`                          | `json(source).$contains(value)`                     |
+| `json.contains(source).profile.$contains({ name })`     | `json(source).profile.$contains({ name })`          |
+
+`.$value` reads the selected JSONB value. `.$text` reads it as text. `.$set(value)` returns the whole updated document for use in `db.update(...).set(...)`. For JSON keys that match ref methods, use `.$key(name)`, as in `json(source).$key('$set').$value`.
+
+The named exports `access`, `set`, `setPipe` and `contains` from `/json` and the subpaths `/json/access`, `/json/set` and `/json/contains` are gone. Replace direct imports of `jsonAccess`, `jsonSet` and `jsonContains` with `json`. For `jsonSetPipe`, use `json.pipe(source, ...steps)` or import `pipe` from `/json`.
+
+If you used types from the removed subpaths, import `SQLJSONRef` and `SQLJSONRefPipeFn` from `/json`. Use `SQLJSONRef<typeof source>` for a root ref and `SQLJSONRefPipeFn<typeof source>` for a pipe step. Let TypeScript infer nested path types.
+
 ## Helper Map
 
-| Helper                                                | What it does                                       | Notes                                                                   |
-| ----------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
-| `json(source)`                                        | Callable typed ref API                             | Primary API for path access, updates, containment, and pipes            |
-| `access(source)`                                      | Deprecated path extraction                         | Use `json(source).path.$value` or `.$text`                              |
-| `set(source)`                                         | Deprecated single-update builder                   | Use `json(source).path.$set(...)` or `.$default(...)`                   |
-| `pipe(source, ...ops)` / `json(source).$pipe(...ops)` | Chain multiple JSON updates                        | Each step sees the previous result                                      |
-| `setPipe(source, ...ops)`                             | Deprecated chain helper                            | Use `json(source).$pipe(...)` or `json.pipe(source, ...)`               |
-| `build(value)`                                        | Convert JS values and SQL snippets into JSONB SQL  | Handles nested arrays, objects, and SQL expressions                     |
-| `coalesce(source, fallback)`                          | Replace SQL `NULL` and JSON `null` with a fallback | Useful before updates                                                   |
-| `contains(source)` / `contains(source, value)`        | Deprecated containment builder                     | Use `json(source).path.$contains(...)` or `json(source).$contains(...)` |
-| `merge(left, right)`                                  | Apply PostgreSQL JSONB `\|\|` semantics            | SQL `NULL` is normalized to JSON `null` first                           |
-| `arrayPush(target, ...values)`                        | Append values to a JSON array                      | Nullish arrays become `[]`; `undefined` becomes JSON `null`             |
-| `arraySet(target, index, value)`                      | Replace an element at an index                     | Nullish arrays become `[]`; out-of-bounds indexes are no-ops            |
-| `arrayDelete(target, index)`                          | Remove an element at an index                      | Nullish arrays become `[]`; out-of-bounds indexes are no-ops            |
+| Helper                                                | What it does                                       | Notes                                                        |
+| ----------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------ |
+| `json(source)`                                        | Callable typed ref API                             | Primary API for path access, updates, containment, and pipes |
+| `pipe(source, ...ops)` / `json(source).$pipe(...ops)` | Chain multiple JSON updates                        | Each step sees the previous result                           |
+| `build(value)`                                        | Convert JS values and SQL snippets into JSONB SQL  | Handles nested arrays, objects, and SQL expressions          |
+| `coalesce(source, fallback)`                          | Replace SQL `NULL` and JSON `null` with a fallback | Useful before updates                                        |
+| `merge(left, right)`                                  | Apply PostgreSQL JSONB `\|\|` semantics            | SQL `NULL` is normalized to JSON `null` first                |
+| `arrayPush(target, ...values)`                        | Append values to a JSON array                      | Nullish arrays become `[]`; `undefined` becomes JSON `null`  |
+| `arraySet(target, index, value)`                      | Replace an element at an index                     | Nullish arrays become `[]`; out-of-bounds indexes are no-ops |
+| `arrayDelete(target, index)`                          | Remove an element at an index                      | Nullish arrays become `[]`; out-of-bounds indexes are no-ops |
 
 ## Important Behavior
 
@@ -352,13 +396,15 @@ await db.update(users).set({
 - `arrayDelete(...)` removes an existing element; out-of-bounds indexes are no-ops.
 - All array helpers treat SQL `NULL` and JSON `null` targets as `[]`.
 - `arrayPush(...)` and `arraySet(...)` convert JavaScript `undefined` to JSON `null`.
-- `arraySet(...)` and `arrayDelete(...)` require an integer index and throw otherwise.
+- Use signed 32-bit indexes. The helpers reject non-integers and unsafe JavaScript integers. PostgreSQL rejects indexes outside its `integer` range.
+- With the default `createMissing = true`, `tags[index].$set(value)` appends for an out-of-bounds positive index and prepends for an out-of-bounds negative index. PostgreSQL does not pad the array.
 
 ### Null handling is deliberate
 
 The helpers do not all treat nullish values the same way.
 
-- `.$value` and `.$text` return SQL `NULL` when the property is missing, JSON `null`, or the source itself is SQL `NULL`.
+- Missing paths and SQL `NULL` sources return SQL `NULL` from both terminals.
+- For an explicit JSON `null`, `.$value` preserves the JSONB value and `.$text` returns SQL `NULL`. Both decode to JavaScript `null`. To distinguish an explicit null from a missing path in SQL, use `isNull(path.$value)` to check for a missing path.
 - `coalesce(...)` treats both SQL `NULL` and JSON `null` as empty and returns the fallback.
 - `arrayPush(...)`, `arraySet(...)`, and `arrayDelete(...)` treat nullish array targets as `[]`.
 - `merge(...)` normalizes SQL `NULL` to JSON `null` before applying PostgreSQL `||` semantics.
@@ -395,7 +441,7 @@ json.build({
 })
 ```
 
-Use `sql\`...\``only when you intentionally want PostgreSQL to compute the value. When a computed SQL expression is embedded into JSONB, helpers wrap it with`to_jsonb(...)` so PostgreSQL writes the expression result as a JSON value instead of trying to place a raw SQL scalar where JSONB is required.
+Use Drizzle’s `sql` template for computations in PostgreSQL. The helpers convert computed expressions with `to_jsonb(...)`. A bare bound parameter retains its JavaScript type, so the string `'42'` stays a string.
 
 ```typescript
 json.build({
@@ -440,8 +486,8 @@ await db
 await db.update(users).set({
   profile: json(users.profile).$pipe(
     (s) => s.user.name.$set('Den'),
-    (s) => s.user.preferences.$default({ theme: 'light', tags: [] }),
-    (s) => s.user.preferences.tags['0'].$set('postgres'),
+    (s) => s.user.preferences.$default({ theme: 'light' }),
+    (s) => s.user.preferences.tags.$default([])[0]!.$set('postgres'),
   ),
 })
 ```
@@ -476,34 +522,27 @@ await db.update(users).set({
 ### Namespace methods
 
 - `json(source)`
-- `json.access(source)` deprecated; use `json(source).path.$value` / `.$text`
 - `json.arrayDelete(source, index)`
 - `json.arrayPush(source, ...values)`
 - `json.arraySet(source, index, value)`
 - `json.build(value)`
 - `json.coalesce(source, fallback)`
-- `json.contains(source)` / `json.contains(source, value)` deprecated; use `json(source).path.$contains(...)`
 - `json.merge(left, right)`
 - `json.pipe(source, ...operations)`
-- `json.set(source)` deprecated; use `json(source).path.$set(...)`
-- `json.setPipe(source, ...operations)` deprecated; use `json(source).$pipe(...)`
 
 ### Direct operation exports
 
-- `access` from `@denny-il/drizzle-pg-utils/json` (deprecated)
+- `json` from `@denny-il/drizzle-pg-utils/json`
 - `arrayDelete`, `arrayPush`, `arraySet` from `@denny-il/drizzle-pg-utils/json`
 - `build` from `@denny-il/drizzle-pg-utils/json`
 - `coalesce` from `@denny-il/drizzle-pg-utils/json`
-- `contains` from `@denny-il/drizzle-pg-utils/json` (deprecated)
 - `merge` from `@denny-il/drizzle-pg-utils/json`
-- `pipe`, `set`, `setPipe` from `@denny-il/drizzle-pg-utils/json`; `set` and `setPipe` are deprecated
+- `pipe` from `@denny-il/drizzle-pg-utils/json`
 
 ### Per-operation subpaths
 
-- `@denny-il/drizzle-pg-utils/json/access` (deprecated)
 - `@denny-il/drizzle-pg-utils/json/array`
 - `@denny-il/drizzle-pg-utils/json/build`
 - `@denny-il/drizzle-pg-utils/json/coalesce`
-- `@denny-il/drizzle-pg-utils/json/contains` (deprecated)
 - `@denny-il/drizzle-pg-utils/json/merge`
-- `@denny-il/drizzle-pg-utils/json/set` (`jsonSet` is deprecated)
+- `@denny-il/drizzle-pg-utils/json/ref` (`jsonRef` and `jsonRefPipe`)

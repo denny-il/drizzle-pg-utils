@@ -54,7 +54,7 @@ json.build({
 })
 ```
 
-Interpolated values inside `sql\`...\``still use Drizzle parameters.`sql.raw(...)` is caller-controlled SQL and must not contain untrusted input.
+Interpolated values inside SQL templates still use Drizzle parameters. Keep untrusted input out of `sql.raw(...)`.
 
 ## `coalesce(...)`
 
@@ -82,6 +82,8 @@ await db.update(users).set({
   ),
 })
 ```
+
+For `.$merge(...)`, pass plain JavaScript values directly. SQL operands must produce JSONB. Wrap scalar expressions with `json.build(...)`. For serialized JSON, use a bound parameter cast through `::text::jsonb` to avoid double encoding with postgres-js.
 
 Important semantics:
 

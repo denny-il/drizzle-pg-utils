@@ -1,7 +1,7 @@
-import { sql } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { type SQL, sql } from 'drizzle-orm'
+import { beforeAll, describe, expect, expectTypeOf, it } from 'vitest'
 
-import { jsonAccess } from '../../src/json/operations/access.ts'
+import { json } from '../../src/index.ts'
 import {
   jsonArrayDelete,
   jsonArrayPush,
@@ -9,9 +9,7 @@ import {
 } from '../../src/json/operations/array.ts'
 import { jsonBuild } from '../../src/json/operations/build.ts'
 import { jsonCoalesce } from '../../src/json/operations/coalesce.ts'
-import { jsonContains } from '../../src/json/operations/contains.ts'
 import { jsonMerge } from '../../src/json/operations/merge.ts'
-import { jsonSet, jsonSetPipe } from '../../src/json/operations/set.ts'
 import { createDatabase, executeQuery, type TestDatabase } from '../utils.ts'
 
 let db: TestDatabase
@@ -21,67 +19,53 @@ beforeAll(async () => {
 })
 
 describe('JSON Integration Tests', () => {
-  it('should export', async () => {
-    const rootImport = await import('@denny-il/drizzle-pg-utils')
-    expect(typeof rootImport.json).toBe('function')
-    expect(rootImport.json.access).toBeDefined()
-    expect(rootImport.json.set).toBeDefined()
-    expect(rootImport.json.pipe).toBeDefined()
-
-    const jsonImport = await import('@denny-il/drizzle-pg-utils/json')
-    expect(jsonImport).toBeDefined()
-    expect(typeof jsonImport.json).toBe('function')
-    expect(jsonImport.access).toBeDefined()
-    expect(jsonImport.arrayDelete).toBeDefined()
-    expect(jsonImport.arrayPush).toBeDefined()
-    expect(jsonImport.arraySet).toBeDefined()
-    expect(jsonImport.merge).toBeDefined()
-    expect(jsonImport.set).toBeDefined()
-    expect(jsonImport.setPipe).toBeDefined()
-    expect(jsonImport.build).toBeDefined()
-    expect(jsonImport.coalesce).toBeDefined()
-    expect(jsonImport.contains).toBeDefined()
-
-    const jsonImportSet = await import('@denny-il/drizzle-pg-utils/json/set')
-    expect(jsonImportSet.jsonSet).toBeDefined()
-    expect(jsonImportSet.jsonSetPipe).toBeDefined()
-    expect(jsonImportSet.jsonSet).toEqual(jsonImport.set)
-    expect(jsonImportSet.jsonSetPipe).toEqual(jsonImport.setPipe)
-
-    const jsonImportArray =
-      await import('@denny-il/drizzle-pg-utils/json/array')
-    expect(jsonImportArray.jsonArrayDelete).toBeDefined()
-    expect(jsonImportArray.jsonArrayPush).toBeDefined()
-    expect(jsonImportArray.jsonArraySet).toBeDefined()
-    expect(jsonImportArray.jsonArrayDelete).toEqual(jsonImport.arrayDelete)
-    expect(jsonImportArray.jsonArrayPush).toEqual(jsonImport.arrayPush)
-    expect(jsonImportArray.jsonArraySet).toEqual(jsonImport.arraySet)
-
-    const jsonImportAccess =
-      await import('@denny-il/drizzle-pg-utils/json/access')
-    expect(jsonImportAccess.jsonAccess).toBeDefined()
-    expect(jsonImportAccess.jsonAccess).toEqual(jsonImport.access)
-
-    const jsonImportMerge =
-      await import('@denny-il/drizzle-pg-utils/json/merge')
-    expect(jsonImportMerge.jsonMerge).toBeDefined()
-    expect(jsonImportMerge.jsonMerge).toEqual(jsonImport.merge)
-
-    const jsonImportBuild =
-      await import('@denny-il/drizzle-pg-utils/json/build')
-    expect(jsonImportBuild.jsonBuild).toBeDefined()
-    expect(jsonImportBuild.jsonBuild).toEqual(jsonImport.build)
-
-    const jsonImportCoalesce =
+  it('exports the same JSON helpers from the root, JSON module and subpaths', async () => {
+    const root = await import('@denny-il/drizzle-pg-utils')
+    const api = await import('@denny-il/drizzle-pg-utils/json')
+    const array = await import('@denny-il/drizzle-pg-utils/json/array')
+    const { jsonBuild } = await import('@denny-il/drizzle-pg-utils/json/build')
+    const { jsonCoalesce } =
       await import('@denny-il/drizzle-pg-utils/json/coalesce')
-    expect(jsonImportCoalesce.jsonCoalesce).toBeDefined()
-    expect(jsonImportCoalesce.jsonCoalesce).toEqual(jsonImport.coalesce)
+    const { jsonMerge } = await import('@denny-il/drizzle-pg-utils/json/merge')
+    const { jsonRef, jsonRefPipe } =
+      await import('@denny-il/drizzle-pg-utils/json/ref')
 
-    const jsonImportContains =
-      await import('@denny-il/drizzle-pg-utils/json/contains')
-    expect(jsonImportContains.jsonContains).toBeDefined()
-    expect(jsonImportContains.jsonContains).toEqual(jsonImport.contains)
+    expect(root.json).toBe(api.json)
+    expect(root.default.json).toBe(api.json)
+    expect(typeof jsonRef).toBe('function')
+    expect(() =>
+      import.meta.resolve('@denny-il/drizzle-pg-utils/json/ref'),
+    ).not.toThrow()
+    const helpers = {
+      arrayDelete: array.jsonArrayDelete,
+      arrayPush: array.jsonArrayPush,
+      arraySet: array.jsonArraySet,
+      build: jsonBuild,
+      coalesce: jsonCoalesce,
+      merge: jsonMerge,
+      pipe: jsonRefPipe,
+    }
+    for (const name of Object.keys(helpers) as (keyof typeof helpers)[]) {
+      expect(typeof helpers[name]).toBe('function')
+      expect(root.json[name]).toBe(helpers[name])
+      expect(api[name]).toBe(helpers[name])
+    }
+    for (const name of ['access', 'set', 'setPipe', 'contains'] as const) {
+      expect(root.json).not.toHaveProperty(name)
+      expect(api).not.toHaveProperty(name)
+      expectTypeOf(root.json).not.toHaveProperty(name)
+      expectTypeOf(api).not.toHaveProperty(name)
+    }
   })
+
+  it.each(['access', 'set', 'contains'])(
+    'does not export the /json/%s subpath',
+    (op) => {
+      expect(() =>
+        import.meta.resolve(`@denny-il/drizzle-pg-utils/json/${op}`),
+      ).toThrow()
+    },
+  )
 
   describe('JSON Accessor Runtime Behavior', () => {
     it('should test root containment correctly', async () => {
@@ -90,7 +74,7 @@ describe('JSON Integration Tests', () => {
       }>`'{"user": {"id": 123, "name": "John"}}'::jsonb`
       const result = await executeQuery(
         db,
-        jsonContains(value, { user: { id: 123 } }),
+        json(value).$contains({ user: { id: 123 } }),
       )
 
       expect(result).toBe(true)
@@ -102,8 +86,7 @@ describe('JSON Integration Tests', () => {
       }>`'{"user": {"id": 123, "name": "John"}}'::jsonb`
       const result = await executeQuery(
         db,
-        jsonContains(
-          value,
+        json(value).$contains(
           jsonBuild({
             user: { name: 'John' },
           }),
@@ -119,7 +102,7 @@ describe('JSON Integration Tests', () => {
       }>`'{"user": {"id": 123, "name": "John"}}'::jsonb`
       const result = await executeQuery(
         db,
-        jsonContains(value).user.$contains({ name: 'John' }),
+        json(value).user.$contains({ name: 'John' }),
       )
 
       expect(result).toBe(true)
@@ -134,7 +117,7 @@ describe('JSON Integration Tests', () => {
       })
       const result = await executeQuery(
         db,
-        jsonContains(jsonMerge(base, overlay), {
+        json(jsonMerge(base, overlay)).$contains({
           id: 123,
           name: 'John',
         }),
@@ -149,12 +132,11 @@ describe('JSON Integration Tests', () => {
       } | null>`NULL::jsonb`
       const result = await executeQuery(
         db,
-        jsonContains(
+        json(
           jsonCoalesce(nullableValue, jsonBuild({ user: { id: 123 } })),
-          {
-            user: { id: 123 },
-          },
-        ),
+        ).$contains({
+          user: { id: 123 },
+        }),
       )
 
       expect(result).toBe(true)
@@ -166,7 +148,7 @@ describe('JSON Integration Tests', () => {
       }>`'{"user": {"id": 123, "name": "John"}}'::jsonb`
       const result = await executeQuery(
         db,
-        jsonContains(jsonAccess(value).user.$value, { name: 'John' }),
+        json(json(value).user.$value).$contains({ name: 'John' }),
       )
 
       expect(result).toBe(true)
@@ -176,8 +158,8 @@ describe('JSON Integration Tests', () => {
       const value = sql<{
         user: { id: number; name: string }
       }>`'{"user": {"id": 123, "name": "John"}}'::jsonb`
-      const userId = jsonAccess(value).user.id.$value
-      const userName = jsonAccess(value).user.name.$value
+      const userId = json(value).user.id.$value
+      const userName = json(value).user.name.$value
 
       const idResult = await executeQuery(db, userId)
       const nameResult = await executeQuery(db, userName)
@@ -191,11 +173,11 @@ describe('JSON Integration Tests', () => {
       const jsonWithNull = sql<{
         value: string | null
       }>`'{"value": null}'::jsonb`
-      const jsonNullResult = jsonAccess(jsonWithNull).value.$value
+      const jsonNullResult = json(jsonWithNull).value.$value
 
       // SQL NULL
       const sqlNull = sql<{ value: string | null }>`NULL::jsonb`
-      const sqlNullResult = jsonAccess(sqlNull).value.$value
+      const sqlNullResult = json(sqlNull).value.$value
 
       const jsonNullValue = await executeQuery(db, jsonNullResult)
       const sqlNullValue = await executeQuery(db, sqlNullResult)
@@ -209,8 +191,8 @@ describe('JSON Integration Tests', () => {
       const value = sql<{
         user: { name: string; age?: number }
       }>`'{"user": {"name": "John"}}'::jsonb`
-      const missingAge = jsonAccess(value).user.age.$value
-      const existingName = jsonAccess(value).user.name.$value
+      const missingAge = json(value).user.age.$value
+      const existingName = json(value).user.name.$value
 
       const ageResult = await executeQuery(db, missingAge)
       const nameResult = await executeQuery(db, existingName)
@@ -221,7 +203,7 @@ describe('JSON Integration Tests', () => {
 
     it('should handle deeply nested missing properties', async () => {
       const value = sql<{ a: { b: { c: string } } }>`'{"a": {"b": {}}}'::jsonb`
-      const missing = jsonAccess(value).a.b.c.$value
+      const missing = json(value).a.b.c.$value
 
       const missingResult = await executeQuery(db, missing)
 
@@ -235,7 +217,7 @@ describe('JSON Integration Tests', () => {
       }>`'{"tags": ["typescript", "postgres"], "numbers": [1, 2, 3]}'::jsonb`
 
       // Access array elements using proper accessor pattern
-      const accessor = jsonAccess(value)
+      const accessor = json(value)
       const firstTag = accessor.tags['0'].$value
       const secondNumber = accessor.numbers['1'].$value
       const outOfBounds = accessor.tags['10'].$value
@@ -260,11 +242,11 @@ describe('JSON Integration Tests', () => {
         metadata: { version: string } | null
       }>`'{"user": {"id": 42, "profile": {"settings": {"theme": "dark", "notifications": true}}}, "metadata": null}'::jsonb`
 
-      const userId = jsonAccess(complexValue).user.id.$value
-      const theme = jsonAccess(complexValue).user.profile.settings.theme.$value
+      const userId = json(complexValue).user.id.$value
+      const theme = json(complexValue).user.profile.settings.theme.$value
       const notifications =
-        jsonAccess(complexValue).user.profile.settings.notifications.$value
-      const metadata = jsonAccess(complexValue).metadata.$value
+        json(complexValue).user.profile.settings.notifications.$value
+      const metadata = json(complexValue).metadata.$value
 
       const userIdResult = await executeQuery(db, userId)
       const themeResult = await executeQuery(db, theme)
@@ -284,7 +266,7 @@ describe('JSON Integration Tests', () => {
         name: string
         age: number
       }>`'{"name": "John", "age": 30}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(db, setter.name.$set('Jane'))
 
       expect(result).toEqual({ name: 'Jane', age: 30 })
@@ -294,7 +276,7 @@ describe('JSON Integration Tests', () => {
       const baseValue = sql<{
         user: { id: number; profile: { name: string } }
       }>`'{"user": {"id": 1, "profile": {"name": "John"}}}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(
         db,
         setter.user.$set({ id: 1, profile: { name: 'Updated John' } }),
@@ -309,7 +291,7 @@ describe('JSON Integration Tests', () => {
       const baseValue = sql<{
         user: { name: string }
       }>`'{"user": {"name": "Default"}}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(db, setter.user.name.$set('New User'))
 
       expect(result).toEqual({ user: { name: 'New User' } })
@@ -319,7 +301,7 @@ describe('JSON Integration Tests', () => {
       const baseValue = sql<{
         user: { name: string; age: number }
       }>`'{"user": {"name": "John", "age": 30}}'::jsonb`
-      const setter = jsonSetPipe(
+      const setter = json.pipe(
         baseValue,
         (s) => s.user.name.$set('Jane'),
         (s) => s.user.age.$set(25),
@@ -332,7 +314,7 @@ describe('JSON Integration Tests', () => {
       const baseValue = sql<{
         user: { age: number }
       }>`'{"user": {"age": 30}}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
 
       const query = setter.user.age.$set(sql<number>`42::integer`)
       const result = await executeQuery(db, query)
@@ -340,12 +322,12 @@ describe('JSON Integration Tests', () => {
       expect(result).toEqual({ user: { age: 42 } })
     })
 
-    it('should convert non-jsonb SQL values before jsonSet writes them', async () => {
+    it('should convert non-jsonb SQL values before $set writes them', async () => {
       const baseValue = sql<{ lastLogin?: string }>`'{}'::jsonb`
 
       const result = await executeQuery(
         db,
-        jsonSet(baseValue).lastLogin.$set(sql<string>`'2026-03-15'::text`),
+        json(baseValue).lastLogin.$set(sql<string>`'2026-03-15'::text`),
       )
 
       expect(result).toEqual({ lastLogin: '2026-03-15' })
@@ -358,7 +340,7 @@ describe('JSON Integration Tests', () => {
         user: { name: string }
         profile?: { avatar: string; theme: string }
       }>`'{"user": {"name": "John"}}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(
         db,
         setter.profile
@@ -376,7 +358,7 @@ describe('JSON Integration Tests', () => {
       const baseValue = sql<{
         user?: { name: string }
       }>`NULL::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(
         db,
         setter.user.$default({ name: 'Default User' }).name.$set('Ada'),
@@ -390,7 +372,7 @@ describe('JSON Integration Tests', () => {
         user: { name: string }
         profile?: { avatar: string; theme: string }
       }>`'{"user": {"name": "John"}, "profile": {"avatar": "existing.jpg", "theme": "dark"}}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(
         db,
         setter.profile
@@ -412,8 +394,8 @@ describe('JSON Integration Tests', () => {
         config?: { setting: string }
       }>`'{}'::jsonb`
 
-      const setter1 = jsonSet(baseValueWithNull)
-      const setter2 = jsonSet(baseValueMissing)
+      const setter1 = json(baseValueWithNull)
+      const setter2 = json(baseValueMissing)
 
       const resultWithNull = await executeQuery(
         db,
@@ -434,10 +416,9 @@ describe('JSON Integration Tests', () => {
         user: { name: string }
         tags?: string[]
       }>`'{"user": {"name": "John"}}'::jsonb`
-      // Note: $default returns a setter, we need to chain another operation
       const result = await executeQuery(
         db,
-        jsonSetPipe(baseValue, (s) =>
+        json.pipe(baseValue, (s) =>
           s.tags
             .$default(['default-tag1', 'default-tag2'])
             .$set(['final-tags']),
@@ -456,7 +437,7 @@ describe('JSON Integration Tests', () => {
 
       const resultMissing = await executeQuery(
         db,
-        jsonSetPipe(missingProperty, (s) =>
+        json.pipe(missingProperty, (s) =>
           s.tags.$default(['default1', 'default2'])['2'].$set('added'),
         ),
       )
@@ -469,7 +450,7 @@ describe('JSON Integration Tests', () => {
 
       const resultExisting = await executeQuery(
         db,
-        jsonSetPipe(existingProperty, (s) =>
+        json.pipe(existingProperty, (s) =>
           s.tags.$default(['default1', 'default2'])['2'].$set('added'),
         ),
       )
@@ -490,7 +471,7 @@ describe('JSON Integration Tests', () => {
         user: { name: string }
         settings?: { preferences?: { theme: string; notifications: boolean } }
       }>`'{"user": {"name": "John"}}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(
         db,
         setter.settings
@@ -512,7 +493,7 @@ describe('JSON Integration Tests', () => {
       }>`'{"user": {"profile": {"avatar": "existing.jpg"}}}'::jsonb`
       const result = await executeQuery(
         db,
-        jsonSetPipe(baseValue, (s) =>
+        json.pipe(baseValue, (s) =>
           s.user
             .$default({ profile: { avatar: 'default.jpg' } }, false)
             .profile.$default({ avatar: 'fallback.jpg' })
@@ -532,7 +513,7 @@ describe('JSON Integration Tests', () => {
         timestamp: string
         version: number
       }>`jsonb_build_object('timestamp', now()::text, 'version', 1)`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(
         db,
         setter.metadata.$default(defaultValue).version.$set(2),
@@ -547,7 +528,7 @@ describe('JSON Integration Tests', () => {
       const baseValue = sql<{
         level1?: { level2?: { value: string } }
       }>`'{}'::jsonb`
-      const setter = jsonSet(baseValue)
+      const setter = json(baseValue)
       const result = await executeQuery(
         db,
         setter.level1
@@ -563,10 +544,9 @@ describe('JSON Integration Tests', () => {
       const baseValue = sql<{
         items?: Array<{ name: string; count?: number }>
       }>`'{"items": [{"name": "item1"}]}'::jsonb`
-      // Since items already exist, $default won't be used, but we can test the chaining
       const result = await executeQuery(
         db,
-        jsonSetPipe(baseValue, (s) =>
+        json.pipe(baseValue, (s) =>
           s.items
             .$default([{ name: 'default-item', count: 0 }])
             .$set([{ name: 'new-item', count: 5 }]),
@@ -576,17 +556,23 @@ describe('JSON Integration Tests', () => {
       expect(result).toEqual({ items: [{ name: 'new-item', count: 5 }] })
     })
 
-    it('should handle empty object as default', async () => {
-      const baseValue = sql<{ config?: Record<string, any> }>`'{}'::jsonb`
-      // $default returns a setter, so we need to chain an operation
-      const result = await executeQuery(
-        db,
-        jsonSetPipe(baseValue, (s) =>
-          s.config.$default({}).$set({ newKey: 'newValue' }),
-        ),
+    it('keeps ref methods after defaulting a string-keyed record', async () => {
+      type Doc = { config?: Record<string, string> }
+      const base = sql<Doc>`'{}'::jsonb`
+      const config = json(base).config.$default({})
+
+      expectTypeOf(config.getSQL()).toEqualTypeOf<SQL<Doc>>()
+      expectTypeOf(config.$value).toEqualTypeOf<SQL<Record<string, string>>>()
+      expectTypeOf<{ newKey: number }>().not.toExtend<
+        Parameters<typeof config.$set>[0]
+      >()
+      const result = json.pipe(base, (s) =>
+        s.config.$default({}).$set({ newKey: 'newValue' }),
       )
 
-      expect(result).toEqual({ config: { newKey: 'newValue' } })
+      expect(await executeQuery(db, result)).toEqual({
+        config: { newKey: 'newValue' },
+      })
     })
 
     it.each([
@@ -601,9 +587,7 @@ describe('JSON Integration Tests', () => {
         const doc = sql<{
           items?: string[] | null
         }>`${JSON.stringify(source)}::text::jsonb`
-        const updated = jsonSet(doc)
-          .items.$default(['item1'])
-          [index].$set('item2')
+        const updated = json(doc).items.$default(['item1'])[index].$set('item2')
         expect(await executeQuery(db, updated)).toEqual({ items: expected })
       },
     )
@@ -621,7 +605,7 @@ describe('JSON Integration Tests', () => {
 
       const result = await executeQuery(
         db,
-        jsonSetPipe(baseValue, (s) =>
+        json.pipe(baseValue, (s) =>
           s.app
             .$default({
               config: { database: { host: 'localhost', port: 5432 } },
@@ -648,7 +632,7 @@ describe('JSON Integration Tests', () => {
 
       const result = await executeQuery(
         db,
-        jsonSetPipe(
+        json.pipe(
           baseValue,
           (s) =>
             s.settings
@@ -695,7 +679,7 @@ describe('JSON Integration Tests', () => {
 
       const result = await executeQuery(
         db,
-        jsonSet(baseValue)
+        json(baseValue)
           .config.$default(complexDefault)
           .database.connections['0'].port.$set(3306),
       )
@@ -715,7 +699,7 @@ describe('JSON Integration Tests', () => {
 
       const result = await executeQuery(
         db,
-        jsonSetPipe(
+        json.pipe(
           baseValue,
           (s) =>
             s.app
@@ -750,7 +734,7 @@ describe('JSON Integration Tests', () => {
       // Initialize missing preferences with defaults, then update specific values
       const result = await executeQuery(
         db,
-        jsonSetPipe(
+        json.pipe(
           baseValue,
           (s) =>
             s.preferences
@@ -774,13 +758,13 @@ describe('JSON Integration Tests', () => {
       })
     })
 
-    it('should work with jsonSetPipe and $default', async () => {
+    it('should work with json.pipe and $default', async () => {
       const baseValue = sql<{
         user?: { name: string; settings?: { theme: string } }
       }>`'{}'::jsonb`
       const result = await executeQuery(
         db,
-        jsonSetPipe(
+        json.pipe(
           baseValue,
           (s) => s.user.$default({ name: 'Default User' }).name.$set('John'),
           (s) =>
@@ -793,13 +777,13 @@ describe('JSON Integration Tests', () => {
       })
     })
 
-    it('should initialize SQL NULL root through jsonSetPipe and $default', async () => {
+    it('should initialize SQL NULL root through json.pipe and $default', async () => {
       const baseValue = sql<{
         user?: { name: string }
       }>`NULL::jsonb`
       const result = await executeQuery(
         db,
-        jsonSetPipe(baseValue, (s) =>
+        json.pipe(baseValue, (s) =>
           s.user.$default({ name: 'Default User' }).name.$set('Ada'),
         ),
       )
@@ -807,13 +791,13 @@ describe('JSON Integration Tests', () => {
       expect(result).toEqual({ user: { name: 'Ada' } })
     })
 
-    it('should not auto-create SQL NULL root in jsonSetPipe without $default', async () => {
+    it('should not auto-create SQL NULL root in json.pipe without $default', async () => {
       const baseValue = sql<{
         user: { name: string }
       }>`NULL::jsonb`
       const result = await executeQuery(
         db,
-        jsonSetPipe(baseValue, (s) => s.user.name.$set('Ada')),
+        json.pipe(baseValue, (s) => s.user.name.$set('Ada')),
       )
 
       expect(result).toBeNull()
@@ -956,10 +940,10 @@ describe('JSON Integration Tests', () => {
         negative: number
       }>`'{"int": 42, "float": 3.14, "zero": 0, "negative": -123}'::jsonb`
 
-      const intValue = jsonAccess(numericData).int.$value
-      const floatValue = jsonAccess(numericData).float.$value
-      const zeroValue = jsonAccess(numericData).zero.$value
-      const negativeValue = jsonAccess(numericData).negative.$value
+      const intValue = json(numericData).int.$value
+      const floatValue = json(numericData).float.$value
+      const zeroValue = json(numericData).zero.$value
+      const negativeValue = json(numericData).negative.$value
 
       const intResult = await executeQuery(db, intValue)
       const floatResult = await executeQuery(db, floatValue)
@@ -978,8 +962,8 @@ describe('JSON Integration Tests', () => {
         false: boolean
       }>`'{"true": true, "false": false}'::jsonb`
 
-      const trueValue = jsonAccess(booleanData).true.$value
-      const falseValue = jsonAccess(booleanData).false.$value
+      const trueValue = json(booleanData).true.$value
+      const falseValue = json(booleanData).false.$value
 
       const trueResult = await executeQuery(db, trueValue)
       const falseResult = await executeQuery(db, falseValue)
@@ -996,10 +980,10 @@ describe('JSON Integration Tests', () => {
         escaped: string
       }>`'{"empty": "", "spaces": "   ", "unicode": "🚀", "escaped": "quote\\"test"}'::jsonb`
 
-      const emptyValue = jsonAccess(stringData).empty.$value
-      const spacesValue = jsonAccess(stringData).spaces.$value
-      const unicodeValue = jsonAccess(stringData).unicode.$value
-      const escapedValue = jsonAccess(stringData).escaped.$value
+      const emptyValue = json(stringData).empty.$value
+      const spacesValue = json(stringData).spaces.$value
+      const unicodeValue = json(stringData).unicode.$value
+      const escapedValue = json(stringData).escaped.$value
 
       const emptyResult = await executeQuery(db, emptyValue)
       const spacesResult = await executeQuery(db, spacesValue)
@@ -1019,7 +1003,7 @@ describe('JSON Integration Tests', () => {
         } | null
       }>`'{"level1": {"level2": {"level3": null}}}'::jsonb`
 
-      const deepValue = jsonAccess(deepData).level1.level2.level3.value.$value
+      const deepValue = json(deepData).level1.level2.level3.value.$value
       const result = await executeQuery(db, deepValue)
 
       expect(result).toBeNull()
@@ -1031,8 +1015,8 @@ describe('JSON Integration Tests', () => {
         count: number | null
       }>`'{"status": "active", "count": null}'::jsonb`
 
-      const statusValue = jsonAccess(unionData).status.$value
-      const countValue = jsonAccess(unionData).count.$value
+      const statusValue = json(unionData).status.$value
+      const countValue = json(unionData).count.$value
 
       const statusResult = await executeQuery(db, statusValue)
       const countResult = await executeQuery(db, countValue)
@@ -1050,15 +1034,15 @@ describe('JSON Integration Tests', () => {
 
       const maxSafeResult = await executeQuery(
         db,
-        jsonAccess(largeNumbers).maxSafeInt.$value,
+        json(largeNumbers).maxSafeInt.$value,
       )
       const largeBigIntResult = await executeQuery(
         db,
-        jsonAccess(largeNumbers).largeBigInt.$value,
+        json(largeNumbers).largeBigInt.$value,
       )
       const scientificResult = await executeQuery(
         db,
-        jsonAccess(largeNumbers).scientific.$value,
+        json(largeNumbers).scientific.$value,
       )
 
       expect(maxSafeResult).toEqual(9007199254740991)
@@ -1071,7 +1055,7 @@ describe('JSON Integration Tests', () => {
         mixed: (string | number | boolean | null)[]
       }>`'{"mixed": ["string", 42, true, null, false, 0]}'::jsonb`
 
-      const { mixed } = jsonAccess(mixedArray)
+      const { mixed } = json(mixedArray)
       const expected = ['string', 42, true, null, false, 0]
       for (const [index, value] of expected.entries()) {
         expect(await executeQuery(db, mixed[index].$value)).toEqual(value)
@@ -1087,15 +1071,15 @@ describe('JSON Integration Tests', () => {
 
       const emptyObjResult = await executeQuery(
         db,
-        jsonAccess(emptyData).emptyObj.$value,
+        json(emptyData).emptyObj.$value,
       )
       const emptyArrayResult = await executeQuery(
         db,
-        jsonAccess(emptyData).emptyArray.$value,
+        json(emptyData).emptyArray.$value,
       )
       const nestedEmptyResult = await executeQuery(
         db,
-        jsonAccess(emptyData).objWithEmpty.empty.$value,
+        json(emptyData).objWithEmpty.empty.$value,
       )
 
       expect(emptyObjResult).toEqual({})
@@ -1111,21 +1095,18 @@ describe('JSON Integration Tests', () => {
       // $value returns the actual JSON value
       const nameViaValue = await executeQuery(
         db,
-        jsonAccess(testData).user.name.$value,
+        json(testData).user.name.$value,
       )
       const countViaValue = await executeQuery(
         db,
-        jsonAccess(testData).user.count.$value,
+        json(testData).user.count.$value,
       )
 
       // $text extracts as text (all return strings)
-      const nameViaText = await executeQuery(
-        db,
-        jsonAccess(testData).user.name.$text,
-      )
+      const nameViaText = await executeQuery(db, json(testData).user.name.$text)
       const countViaText = await executeQuery(
         db,
-        jsonAccess(testData).user.count.$text,
+        json(testData).user.count.$text,
       )
 
       // $value preserves types
@@ -1148,11 +1129,11 @@ describe('JSON Integration Tests', () => {
 
       const enabledViaValue = await executeQuery(
         db,
-        jsonAccess(testData).flags.enabled.$value,
+        json(testData).flags.enabled.$value,
       )
       const retriesViaValue = await executeQuery(
         db,
-        jsonAccess(testData).flags.retries.$value,
+        json(testData).flags.retries.$value,
       )
 
       expect(enabledViaValue).toBe(true)
@@ -1168,11 +1149,11 @@ describe('JSON Integration Tests', () => {
 
       const enabledViaText = await executeQuery(
         db,
-        jsonAccess(testData).flags.enabled.$text,
+        json(testData).flags.enabled.$text,
       )
       const retriesViaText = await executeQuery(
         db,
-        jsonAccess(testData).flags.retries.$text,
+        json(testData).flags.retries.$text,
       )
 
       expect(enabledViaText).toBe('true')
@@ -1187,11 +1168,8 @@ describe('JSON Integration Tests', () => {
         active: boolean
       }>`'{"count": 42, "active": true}'::jsonb`
 
-      const countText = await executeQuery(db, jsonAccess(testData).count.$text)
-      const activeText = await executeQuery(
-        db,
-        jsonAccess(testData).active.$text,
-      )
+      const countText = await executeQuery(db, json(testData).count.$text)
+      const activeText = await executeQuery(db, json(testData).active.$text)
 
       expect(countText).toBe('42')
       expect(activeText).toBe('true')
@@ -1250,7 +1228,7 @@ describe('JSON Integration Tests', () => {
       expect(result).toEqual(['second', 'UPDATED', 'fourth'])
     })
 
-    it('should test jsonAccess with complex nested access patterns', async () => {
+    it('reads complex nested paths', async () => {
       const complexData = sql<{
         app: {
           modules: {
@@ -1261,7 +1239,7 @@ describe('JSON Integration Tests', () => {
         }
       }>`'{"app": {"modules": {"auth": {"enabled": true, "providers": ["google", "github"]}, "db": {"host": "localhost", "connections": [1, 2, 3]}}, "metadata": {"version": "1.0.0", "build": 123}}}'::jsonb`
 
-      const { modules, metadata } = jsonAccess(complexData).app
+      const { modules, metadata } = json(complexData).app
       const [row] = await db
         .select({
           authEnabled: modules.auth.enabled.$value,

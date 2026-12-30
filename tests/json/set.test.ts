@@ -1,12 +1,7 @@
 import { type SQL, sql } from 'drizzle-orm'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import {
-  jsonSet,
-  jsonSetPipe,
-  type SQLJSONSet,
-  type SQLJSONSetFn,
-} from '../../src/json/operations/set.ts'
+import { json, type SQLJSONRef } from '../../src/json/index.ts'
 import { dialect, table } from '../utils.ts'
 
 describe('JSON Set', () => {
@@ -31,13 +26,18 @@ describe('JSON Set', () => {
     }[]
   }
 
+  type SetScalar<T> = (
+    value: T | SQL<T>,
+    createMissing?: boolean,
+  ) => SQL<JsonType>
+
   const jsonObjectSql = `'{"id": 1, "name": "John", "profile": {"avatar": "url", "settings": {"theme": "dark", "notifications": true}}, "tags": ["tag1"], "metadata": {}}'::jsonb`
 
   const jsonObject = sql<JsonType>`${sql.raw(jsonObjectSql)}`
 
   describe('Basic Property Setting', () => {
     it('sets a complete object value', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const newValue = {
         avatar: 'new-url',
         settings: {
@@ -58,7 +58,7 @@ describe('JSON Set', () => {
     })
 
     it('sets with createMissing parameter', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const newValue = {
         avatar: 'new-url',
         settings: {
@@ -81,7 +81,7 @@ describe('JSON Set', () => {
 
   describe('Nested Property Setting', () => {
     it('sets nested object property', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.profile.$set({
         avatar: 'updated-url',
         settings: {
@@ -100,7 +100,7 @@ describe('JSON Set', () => {
     })
 
     it('sets deeply nested property', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.profile.settings.$set({
         theme: 'light',
         notifications: false,
@@ -116,7 +116,7 @@ describe('JSON Set', () => {
     })
 
     it('sets simple nested property', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.name.$set('Updated Name')
       const query = dialect.sqlToQuery(result)
 
@@ -131,7 +131,7 @@ describe('JSON Set', () => {
 
   describe('Array Value Handling', () => {
     it('sets array with primitive values', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.tags.$set(['new-tag1', 'new-tag2', 'new-tag3'])
       const query = dialect.sqlToQuery(result)
 
@@ -144,7 +144,7 @@ describe('JSON Set', () => {
     })
 
     it('sets array with mixed JS and SQL values', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const sqlValue = sql<string>`'sql-generated-tag'::text`
       const result = setter.tags.$set(['js-tag', sqlValue, 'another-js-tag'])
       const query = dialect.sqlToQuery(result)
@@ -158,7 +158,7 @@ describe('JSON Set', () => {
     })
 
     it('sets empty array', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.tags.$set([])
       const query = dialect.sqlToQuery(result)
 
@@ -171,7 +171,7 @@ describe('JSON Set', () => {
 
   describe('Object Value Handling', () => {
     it('sets object with primitive values', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.metadata.$set({
         stringKey: 'value',
         numberKey: 42,
@@ -188,7 +188,7 @@ describe('JSON Set', () => {
     })
 
     it('sets object with mixed JS and SQL values', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const sqlValue = sql<number>`42::integer`
       const result = setter.metadata.$set({
         jsKey: 'js-value',
@@ -203,7 +203,7 @@ describe('JSON Set', () => {
     })
 
     it('sets nested object structures', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.metadata.$set({
         nested: {
           level1: {
@@ -222,7 +222,7 @@ describe('JSON Set', () => {
 
   describe('SQL Expression Handling', () => {
     it('passes through SQL expressions directly', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const sqlExpr = sql<string>`'direct-sql-value'::text`
       const result = setter.name.$set(sqlExpr)
       const query = dialect.sqlToQuery(result)
@@ -234,7 +234,7 @@ describe('JSON Set', () => {
     })
 
     it('handles complex SQL expressions in objects', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const complexSQL = sql`jsonb_build_object('computed', now()::text)`
       const result = setter.metadata.$set(complexSQL)
       const query = dialect.sqlToQuery(result)
@@ -248,7 +248,7 @@ describe('JSON Set', () => {
 
   describe('Type Safety', () => {
     it('has correct return type for setter function', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.profile.$set({
         avatar: 'url',
         settings: {
@@ -261,7 +261,7 @@ describe('JSON Set', () => {
     })
 
     it('has correct return type for nested setters', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       const nameResult = setter.name.$set('New Name')
       const profileResult = setter.profile.$set({
@@ -274,7 +274,7 @@ describe('JSON Set', () => {
     })
 
     it('supports deep property access through types', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       const avatarResult = setter.profile.avatar.$set('new-avatar.jpg')
       const themeResult = setter.profile.settings.theme.$set('light')
@@ -284,33 +284,25 @@ describe('JSON Set', () => {
     })
 
     it('verifies setter function types', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
-      // Test that setter functions exist and have callable types
-      expectTypeOf(setter.name).toEqualTypeOf<{
-        $set: SQLJSONSetFn<string, SQL<JsonType>>
-      }>()
+      expectTypeOf(setter.name.$set).toEqualTypeOf<SetScalar<string>>()
       expectTypeOf(setter.profile).toEqualTypeOf<
-        SQLJSONSet<SQL<JsonType>, SQL<JsonType['profile']>, false>
+        SQLJSONRef<SQL<JsonType>, SQL<JsonType['profile']>, false>
       >()
       expectTypeOf(setter.tags).toEqualTypeOf<
-        SQLJSONSet<SQL<JsonType>, SQL<JsonType['tags']>, false>
+        SQLJSONRef<SQL<JsonType>, SQL<JsonType['tags']>, false>
       >()
       expectTypeOf(setter.metadata).toEqualTypeOf<
-        SQLJSONSet<SQL<JsonType>, SQL<JsonType['metadata']>, false>
+        SQLJSONRef<SQL<JsonType>, SQL<JsonType['metadata']>, false>
       >()
     })
 
-    it('restricts primitive types to only have $set method', () => {
-      const setter = jsonSet(jsonObject)
+    it('restricts primitive writes to matching values and SQL expressions', () => {
+      const setter = json(jsonObject)
 
-      // Type-level checks for primitive properties
-      expectTypeOf(setter.name).toEqualTypeOf<{
-        $set: SQLJSONSetFn<string, SQL<JsonType>>
-      }>()
-      expectTypeOf(setter.id).toEqualTypeOf<{
-        $set: SQLJSONSetFn<number, SQL<JsonType>>
-      }>()
+      expectTypeOf(setter.name).not.toHaveProperty('$push')
+      expectTypeOf(setter.id.$set).toEqualTypeOf<SetScalar<number>>()
 
       // Ensure primitive types don't have nested property access
       expectTypeOf(setter.name).not.toHaveProperty('nonExistentProperty')
@@ -318,7 +310,7 @@ describe('JSON Set', () => {
     })
 
     it('allows proper object property access', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       // Objects should have both $set and property access
       expectTypeOf(setter.profile).toHaveProperty('$set')
@@ -332,27 +324,21 @@ describe('JSON Set', () => {
     })
 
     it('allows proper array property access', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       // Arrays should have $set and numeric string keys
       expectTypeOf(setter.tags).toHaveProperty('$set')
 
       // Arrays should allow numeric string access
-      expectTypeOf(setter.tags['0']).toEqualTypeOf<{
-        $set: SQLJSONSetFn<string, SQL<JsonType>>
-      }>()
-      expectTypeOf(setter.tags['1']).toEqualTypeOf<{
-        $set: SQLJSONSetFn<string, SQL<JsonType>>
-      }>()
+      expectTypeOf(setter.tags['0'].$set).toEqualTypeOf<SetScalar<string>>()
+      expectTypeOf(setter.tags['1'].$set).toEqualTypeOf<SetScalar<string>>()
     })
 
     it('restricts array elements based on their type', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
-      // Array of strings should only have $set
-      expectTypeOf(setter.tags['0']).toEqualTypeOf<{
-        $set: SQLJSONSetFn<string, SQL<JsonType>>
-      }>()
+      expectTypeOf(setter.tags[0]).not.toHaveProperty('key')
+      expectTypeOf(setter.tags[0]).not.toHaveProperty('$default')
 
       // Array of objects should have property access
       expectTypeOf(setter.optionalArray['0']).toHaveProperty('$set')
@@ -361,7 +347,7 @@ describe('JSON Set', () => {
     })
 
     it('supports $default only for optional properties', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       // Optional object should have $default
       expectTypeOf(setter.optionalObject).toHaveProperty('$default')
@@ -374,7 +360,7 @@ describe('JSON Set', () => {
     })
 
     it('ensures $default returns proper chaining interface', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       const defaultResult = setter.optionalObject.$default({ key: 'default' })
 
@@ -387,14 +373,14 @@ describe('JSON Set', () => {
     })
 
     it('does not expose array prototype members as JSON paths', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       expectTypeOf(setter.tags).not.toHaveProperty('length')
       expectTypeOf(setter.tags).not.toHaveProperty('map')
     })
 
     it('accepts null in nullable leaf setters', () => {
-      const setter = jsonSet(
+      const setter = json(
         sql<{ value: string | null }>`'{"value": "old"}'::jsonb`,
       )
 
@@ -409,7 +395,7 @@ describe('JSON Set', () => {
 
   describe('Edge Cases', () => {
     it('handles null values in objects', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.metadata.$set({ nullKey: null })
       const query = dialect.sqlToQuery(result)
 
@@ -420,7 +406,7 @@ describe('JSON Set', () => {
     })
 
     it('handles undefined values gracefully', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.metadata.$set({ undefinedKey: undefined })
       const query = dialect.sqlToQuery(result)
 
@@ -431,7 +417,7 @@ describe('JSON Set', () => {
     })
 
     it('handles empty objects', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.metadata.$set({})
       const query = dialect.sqlToQuery(result)
 
@@ -443,7 +429,7 @@ describe('JSON Set', () => {
 
     it('works with simple JSON types', () => {
       const simpleJson = sql<{ value: string }>`'{"value": "test"}'::jsonb`
-      const setter = jsonSet(simpleJson)
+      const setter = json(simpleJson)
       const result = setter.value.$set('updated')
       const query = dialect.sqlToQuery(result)
 
@@ -456,7 +442,7 @@ describe('JSON Set', () => {
 
   describe('Path Array Generation', () => {
     it('generates correct path arrays for nested access', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.profile.settings.theme.$set('light')
       const query = dialect.sqlToQuery(result)
 
@@ -467,7 +453,7 @@ describe('JSON Set', () => {
     })
 
     it('handles single-level paths', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.id.$set(999)
       const query = dialect.sqlToQuery(result)
 
@@ -480,7 +466,7 @@ describe('JSON Set', () => {
 
   describe('Complex Scenarios', () => {
     it('chains multiple setter operations', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
 
       // Note: In practice, these would be separate operations
       const nameUpdate = setter.name.$set('New Name')
@@ -525,7 +511,7 @@ describe('JSON Set', () => {
         }
       }>`'{"level1": {"level2": {"level3": {"level4": {"value": "deep"}}}}}'::jsonb`
 
-      const setter = jsonSet(deepJson)
+      const setter = json(deepJson)
       const result = setter.level1.level2.level3.level4.value.$set('very-deep')
       const query = dialect.sqlToQuery(result)
 
@@ -538,7 +524,7 @@ describe('JSON Set', () => {
 
   describe('Set Pipeline', () => {
     it('allows chaining setter functions', () => {
-      const result = jsonSetPipe(
+      const result = json.pipe(
         jsonObject,
         (setter) => setter.profile.avatar.$set('new-avatar.jpg'),
         (setter) => setter.profile.settings.theme.$set('dark'),
@@ -555,7 +541,7 @@ describe('JSON Set', () => {
 
   describe('Set with default values', () => {
     it('sets default values for missing properties', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.optionalObject
         .$default({ key: 'default' })
         .key.$set('updated')
@@ -570,7 +556,7 @@ describe('JSON Set', () => {
     })
 
     it('sets default values for missing array properties', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.optionalArray
         .$default([{ key: 'default1' }, { key: 'default2' }])
         ['0'].key.$set('updated')
@@ -585,7 +571,7 @@ describe('JSON Set', () => {
     })
 
     it('sets default with createMissing parameter', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.optionalObject
         .$default({ key: 'default' }, false)
         .key.$set('updated')
@@ -600,7 +586,7 @@ describe('JSON Set', () => {
     })
 
     it('sets default with SQL expressions', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const sqlDefault = sql<{
         key: string
       }>`jsonb_build_object('key', 'sql-default')`
@@ -616,7 +602,7 @@ describe('JSON Set', () => {
     })
 
     it('handles complex default object structures', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const defaultValue = {
         key: 'defaultKey',
         key2: 'defaultKey2',
@@ -635,12 +621,12 @@ describe('JSON Set', () => {
     })
 
     it('chains multiple default operations', () => {
-      const setter = jsonSet(jsonObject)
+      const setter = json(jsonObject)
       const result = setter.optionalObject
         .$default({ key: 'first-default' })
         .key.$set('intermediate')
 
-      const setter2 = jsonSet(result)
+      const setter2 = json(result)
       const finalResult = setter2.optionalObject
         .$default({ key: 'second-default' })
         .key.$set('final')
@@ -661,7 +647,7 @@ describe('JSON Set', () => {
 
   describe('Table Column Integration', () => {
     it('should work with table columns for setting properties', () => {
-      const setter = jsonSet(table.jsoncol)
+      const setter = json(table.jsoncol)
       const result = setter.some.$set('json' as const)
       const query = dialect.sqlToQuery(result)
 
@@ -671,15 +657,14 @@ describe('JSON Set', () => {
       )
     })
 
-    it('should work with table columns for setting complete objects', () => {
-      const setter = jsonSet(table.jsoncol)
-      const result = setter.some.$set('json' as const)
-      const query = dialect.sqlToQuery(result)
-
-      expect(query.params).toEqual(['json'].map((v) => JSON.stringify(v)))
-      expect(query.sql).toBe(
-        `jsonb_set("test"."jsoncol", array['some']::text[], $1::text::jsonb, true)`,
-      )
+    it('preserves a nullable root without allowing null for a required key', () => {
+      const setter = json(table.jsoncolNullable)
+      expectTypeOf(setter.some.$set('json')).toEqualTypeOf<
+        SQL<{ some: 'json' } | null>
+      >()
+      expectTypeOf<null>().not.toExtend<
+        Parameters<typeof setter.some.$set>[0]
+      >()
     })
   })
 })

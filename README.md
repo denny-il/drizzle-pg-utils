@@ -29,7 +29,7 @@ CI covers Node.js 22, 24, and 26 with PostgreSQL 15â€“19, plus Bun with Drizzleâ
 
 ```typescript
 import { json } from '@denny-il/drizzle-pg-utils'
-import { eq, gte } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { jsonb, pgTable, serial, text } from 'drizzle-orm/pg-core'
 
 type Profile = {
@@ -50,35 +50,32 @@ const profile = json(users.profile)
 const [row] = await db
   .select({
     id: users.id,
-    // This now works without having any runtime schemas,
-    // and is fully type-safe
     theme: profile.user.preferences.theme.$value,
   })
   .from(users)
-  .where(eq(profile.user.preferences.theme.$value, 'dark'))
+  .where(eq(users.email, 'ada@example.com'))
+  .limit(1)
 
-await db
-  .update(users)
-  .set({
-    // Update specific paths in JSONB column atomically in a single query,
-    // without merging the entire object in application code.
-    profile: json(users.profile).$pipe(
-      // Initialize the optional branch before writing inside it.
-      (s) => s.user.preferences.$default({ theme: 'light', tags: [] }),
-      // Set theme to 'dark'.
-      (s) => s.user.preferences.theme.$set('dark'),
-      // Set first value in tags array to 'intro'.
-      (s) => s.user.preferences.tags['0'].$set('intro'),
-    ),
-  })
-  .where(eq(users.id, row!.id))
+if (row) {
+  await db
+    .update(users)
+    .set({
+      // Initialize each optional branch before writing inside it.
+      profile: profile.$pipe(
+        (s) => s.user.preferences.$default({ theme: 'light' }),
+        (s) => s.user.preferences.theme.$set('dark'),
+        (s) => s.user.preferences.tags.$default([])[0]!.$set('intro'),
+      ),
+    })
+    .where(eq(users.id, row.id))
+}
 ```
 
 ## Features
 
 ### JSON Utilities
 
-- Access nested JSONB paths with `json(source)` and full TypeScript inference.
+- Read typed JSONB values with `json(source).profile.name.$value` or extract text with `json(source).profile.name.$text`.
 - Query JSONB containment with typed path traversal and full-column index-friendly SQL.
 - Update deep branches atomically with `.$set(...)`, `.$default(...)`, `.$push(...)`, `.$merge(...)`, and `.$pipe(...)`.
 - Build, merge, coalesce, and modify arrays with typed SQL helpers.
@@ -95,7 +92,7 @@ const rows = await db
     theme: profile.user.preferences.theme.$value,
   })
   .from(users)
-  .where(eq(profile.user.preferences.theme.$value, 'dark'))
+  .where(eq(profile.user.preferences.theme.$text, 'dark'))
 
 // Query JSONB containment while keeping the predicate rooted at users.profile
 const darkUsers = await db
@@ -103,26 +100,31 @@ const darkUsers = await db
   .from(users)
   .where(profile.user.preferences.$contains({ theme: 'dark' }))
 
-// Update values at specific paths
-await db
-  .update(users)
-  .set({
-    profile: profile.user.name.$set('New Name'),
-  })
-  .where(eq(users.id, rows[0]!.id))
+if (rows[0]) {
+  await db
+    .update(users)
+    .set({ profile: profile.user.name.$set('New Name') })
+    .where(eq(users.id, rows[0].id))
+}
 ```
+
+Upgrading from 0.9? The [JSON migration guide](./docs/json.md#migrating-json-helpers) shows how to replace the removed helpers and imports.
 
 ### Temporal Utilities
 
 - Map PostgreSQL date and time columns directly to Temporal values.
-- Choose any of the three equal entrypoints: `/temporal`, `/temporal/global`, or `/temporal/polyfill`.
+- Use factories from `/temporal` or preconfigured columns from `/temporal/global` and `/temporal/polyfill`.
 - Add optional database constraints for `yearMonth` and `monthDay` text columns.
+
+The example uses the global Temporal API. If your runtime lacks it, install `temporal-polyfill` and import `'temporal-polyfill/global'` before importing the columns.
 
 ```typescript
 import {
   timestamp,
   timestampz,
 } from '@denny-il/drizzle-pg-utils/temporal/global'
+import { gte } from 'drizzle-orm'
+import { pgTable, serial } from 'drizzle-orm/pg-core'
 
 const events = pgTable('events', {
   id: serial('id').primaryKey(),

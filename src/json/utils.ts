@@ -55,9 +55,8 @@ export const jsonSetPath = (
   path: string[],
   value: unknown,
   createMissing = true,
-  rootError = 'Cannot set default value at root level',
 ) => {
-  if (path.length === 0) throw new Error(rootError)
+  if (path.length === 0) throw new Error('Cannot set value at root level')
   return sql`jsonb_set(${jsonSource(source)}, ${jsonPathArray(path)}, ${jsonSetValue(
     value,
   )}, ${sql`${!!createMissing}`.inlineParams()})`
@@ -71,15 +70,19 @@ export const jsonDefaultPath = (
 ) => {
   if (path.length === 0)
     throw new Error('Cannot set default value at root level')
-  const currentValueSQL = jsonExtract(source, path)
-  return sql`jsonb_set(coalesce(nullif(${jsonSource(source)}, 'null'::jsonb), '{}'::jsonb), ${jsonPathArray(
-    path,
-  )}, coalesce(nullif(${currentValueSQL}, 'null'::jsonb), ${jsonSetValue(
-    value,
-  )}), ${sql`${!!createMissing}`.inlineParams()})`
+  // The default reads the old value and writes back the document. Alias a
+  // volatile source so those two operations always see the same value.
+  return jsonWithSourceAlias(source, (sourceRef) => {
+    const current = jsonExtract(sourceRef, path)
+    return sql`jsonb_set(coalesce(nullif(${sourceRef}, 'null'::jsonb), '{}'::jsonb), ${jsonPathArray(
+      path,
+    )}, coalesce(nullif(${current}, 'null'::jsonb), ${jsonSetValue(
+      value,
+    )}), ${sql`${!!createMissing}`.inlineParams()})`
+  })
 }
 
-export const jsonWrapPath = (path: string[], value: unknown) => {
+const jsonWrapPath = (path: string[], value: unknown) => {
   return path.reduceRight<unknown>(
     (acc, segment) => ({ [segment]: acc }),
     value,
@@ -90,7 +93,7 @@ export const jsonContainsPath = (
   source: SQLJSONValue,
   path: string[],
   value: unknown,
-): SQL<boolean> => {
+): SQL<boolean | null> => {
   if (isSQLWrapper(value)) {
     if (path.length > 0)
       throw new Error(
@@ -98,10 +101,12 @@ export const jsonContainsPath = (
       )
     // Group the value: `@>` binds as tightly as `||`, so `a || b` would
     // otherwise parse as `(source @> a) || b`.
-    return sql<boolean>`${jsonSource(source)} @> (${jsonSource(value)})`
+    return sql<boolean | null>`${jsonSource(source)} @> (${jsonSource(value)})`
   }
 
-  return sql<boolean>`${jsonSource(source)} @> ${jsonbParam(jsonWrapPath(path, value))}`
+  return sql<
+    boolean | null
+  >`${jsonSource(source)} @> ${jsonbParam(jsonWrapPath(path, value))}`
 }
 
 export const jsonWithSourceAlias = <Source extends SQLJSONValue>(
