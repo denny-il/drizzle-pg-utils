@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { Temporal } from 'temporal-polyfill'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import {
   fromPostgresDateTime,
@@ -8,12 +8,7 @@ import {
   toPostgresDateTime,
   toPostgresInterval,
 } from '../../src/temporal/format.ts'
-import {
-  closeDatabase,
-  createDatabase,
-  executeQuery,
-  type TestDatabase,
-} from '../utils.ts'
+import { createDatabase, executeQuery, type TestDatabase } from '../utils.ts'
 
 const dateCases = [
   ['0001-01-01', '0001-01-01'],
@@ -354,10 +349,6 @@ describe('PostgreSQL text format integration', () => {
     await db.execute(sql`set datestyle = 'ISO, YMD'`)
     await db.execute(sql`set timezone = 'UTC'`)
     await db.execute(sql`set intervalstyle = 'iso_8601'`)
-  })
-
-  afterAll(async () => {
-    if (db) await closeDatabase(db)
   })
 
   it.each([

@@ -1,5 +1,5 @@
 import { type SQL, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from 'vitest'
+import { beforeAll, describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
   jsonArrayDelete,
@@ -8,7 +8,6 @@ import {
 } from '../../src/json/operations/array.ts'
 import type { SQLJSONExtractType } from '../../src/json/types.ts'
 import {
-  closeDatabase,
   createDatabase,
   dialect,
   executeQuery,
@@ -21,10 +20,6 @@ describe('JSON Array Operations', () => {
 
   beforeAll(async () => {
     db = await createDatabase()
-  })
-
-  afterAll(async () => {
-    await closeDatabase(db)
   })
 
   const numberArraySql = `'[1, 2, 3]'::jsonb`

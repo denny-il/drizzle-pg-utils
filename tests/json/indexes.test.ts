@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { type SQLWrapper, sql } from 'drizzle-orm'
 import { jsonb, pgTable } from 'drizzle-orm/pg-core'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { json } from '../../src/index.ts'
 import { jsonAccess } from '../../src/json/operations/access.ts'
@@ -33,17 +33,10 @@ type ExplainQueryRow = {
 }
 
 let db: Awaited<ReturnType<typeof createDatabase>>
-const createdTables: string[] = []
 const tableNameSuffixLength = 8
 
 beforeAll(async () => {
   db = await createDatabase()
-})
-
-afterAll(async () => {
-  for (const tableName of createdTables) {
-    await db.execute(sql.raw(`drop table if exists "${tableName}";`))
-  }
 })
 
 const jsonbLiteral = (value: unknown) =>
@@ -121,7 +114,6 @@ const createSeededTable = async (suffix: string) => {
     )
     from generate_series(1, 200) as g;
   `)
-  createdTables.push(tableName)
 
   return { indexedTable, tableName }
 }

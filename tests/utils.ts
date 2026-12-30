@@ -13,7 +13,7 @@ import {
   type PgTable,
   pgTable,
 } from 'drizzle-orm/pg-core'
-import { inject } from 'vitest'
+import { afterAll, inject } from 'vitest'
 
 import {
   connect,
@@ -83,15 +83,20 @@ export const createDatabase = async <
   return db
 }
 
-const closers = new WeakMap<TestDatabase<any>, () => Promise<void>>()
+const closers: Array<() => Promise<void>> = []
+
+// Each file owns its clients. Global teardown can drop server schemas, but
+// only the worker can dispose of its connections, runtimes and PGlite instances.
+afterAll(async () => {
+  await Promise.all(closers.map((close) => close()))
+})
 
 const register = <TRelations extends AnyRelations>(connection: {
   db: unknown
   close: () => Promise<void>
 }) => {
-  const db = connection.db as TestDatabase<TRelations>
-  closers.set(db, connection.close)
-  return db
+  closers.push(connection.close)
+  return connection.db as TestDatabase<TRelations>
 }
 
 export const executeQuery = async (
@@ -117,6 +122,3 @@ export const executeRows = async <TRow extends Record<string, unknown>>(
     Array.isArray(results) ? results : (results as { rows: unknown[] }).rows,
   ) as TRow[]
 }
-
-export const closeDatabase = (client: TestDatabase<any>): Promise<void> =>
-  closers.get(client)!()

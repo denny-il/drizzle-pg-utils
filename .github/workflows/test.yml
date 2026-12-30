@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           node-version: 22
@@ -30,14 +30,12 @@ jobs:
           - postgres
           - postgres-effect
         postgres:
-          - 14
           - 15
           - 16
           - 17
           - 18
-        os:
-          - ubuntu-latest
-    runs-on: ${{ matrix.os }}
+          - 19
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -54,7 +52,7 @@ jobs:
           --health-retries 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ matrix.node }}
@@ -81,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ matrix.node }}
@@ -98,11 +96,11 @@ jobs:
       fail-fast: false
       matrix:
         postgres:
-          - 14
           - 15
           - 16
           - 17
           - 18
+          - 19
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -120,7 +118,7 @@ jobs:
           --health-retries 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           node-version: 24

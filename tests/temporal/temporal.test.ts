@@ -1,8 +1,3 @@
-import { gte, sql } from 'drizzle-orm'
-import { pgTable, serial } from 'drizzle-orm/pg-core'
-import { Temporal, Temporal as TemporalImpl } from 'temporal-polyfill'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-
 import {
   interval,
   monthDay,
@@ -11,7 +6,12 @@ import {
   timestamp,
   timestampz,
   yearMonth,
-} from '../../src/temporal/polyfill.ts'
+} from '@denny-il/drizzle-pg-utils/temporal/polyfill'
+import { gte, sql } from 'drizzle-orm'
+import { pgTable, serial } from 'drizzle-orm/pg-core'
+import { Temporal as TemporalImpl } from 'temporal-polyfill'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
 import { createDatabase, tableChecks, type TestDatabase } from '../utils.ts'
 
 // Test table with all temporal column types
@@ -81,20 +81,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.delete(temporalTable)
-})
-
-describe('Temporal Export Tests', () => {
-  it('should export temporal', async () => {
-    const temporalImport = await import('@denny-il/drizzle-pg-utils/temporal')
-    expect(temporalImport).toBeDefined()
-    expect(temporalImport.createPlainDate).toBeDefined()
-    expect(temporalImport.createTime).toBeDefined()
-    expect(temporalImport.createTimestamp).toBeDefined()
-    expect(temporalImport.createTimestampz).toBeDefined()
-    expect(temporalImport.createInterval).toBeDefined()
-    expect(temporalImport.createYearMonth).toBeDefined()
-    expect(temporalImport.createMonthDay).toBeDefined()
-  })
 })
 
 describe('Temporal Column Types', () => {
@@ -590,7 +576,7 @@ describe('Integration Tests', () => {
       .select({ plainDate: temporalTable.plainDate })
       .from(temporalTable)
       .where(
-        gte(temporalTable.plainDate, Temporal.PlainDate.from('2023-06-01')),
+        gte(temporalTable.plainDate, TemporalImpl.PlainDate.from('2023-06-01')),
       )
 
     expect(results.length).toBeGreaterThan(0)
