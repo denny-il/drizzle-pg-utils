@@ -24,6 +24,49 @@ beforeAll(async () => {
 })
 
 describe('JSON regression cases', () => {
+  it('extracts JSONB and text at the 100th path segment', async () => {
+    const keys = Array.from({ length: 100 }, (_, i) => `key,${i}'`)
+    const nested = keys.reduceRight<unknown>(
+      (value, key) => ({ [key]: value }),
+      '42',
+    )
+    const doc = sql`${JSON.stringify(nested)}::text::jsonb`
+    let path = json(doc).$key(keys[0]!)
+    for (const key of keys.slice(1)) path = path.$key(key)
+    expect(await executeQuery(db, sql`jsonb_typeof(${path.$value})`)).toBe(
+      'string',
+    )
+    expect(await executeQuery(db, path.$text)).toBe('42')
+  })
+
+  it('builds wide objects with computed values across multiple batches', async () => {
+    const fields = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [`key${i}`, i]),
+    )
+    const built = json.build({
+      nested: { ...fields, "last'key": sql<number>`40 + 2` },
+    })
+
+    expect(await executeQuery(db, built)).toEqual({
+      nested: { ...fields, "last'key": 42 },
+    })
+  })
+
+  it('builds large arrays with mixed SQL, nulls and nested arrays in order', async () => {
+    const values = Array.from({ length: 99 }, (_, i) => i)
+    const built = json.build([...values, sql`null::int`, [sql`1 + 2`], '42'])
+    expect(await executeQuery(db, built)).toEqual([...values, null, [3], '42'])
+  })
+
+  it('appends more than 100 values to an existing array in one update', async () => {
+    const doc = sql<{ items: number[] }>`'{"items":[-1]}'::jsonb`
+    const values = Array.from({ length: 100 }, (_, i) => i)
+    const pushed = json(doc).items.$push(...values, sql<number>`50 * 2`)
+    expect(await executeQuery(db, pushed)).toEqual({
+      items: [-1, ...values, 100],
+    })
+  })
+
   it.each(['hello', '42', '', 42, true, null])(
     'builds a bare SQL parameter as JSON data: %j',
     async (value) => {

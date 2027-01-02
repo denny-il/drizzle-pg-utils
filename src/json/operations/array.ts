@@ -1,6 +1,5 @@
 import { isSQLWrapper, type SQL, sql } from 'drizzle-orm'
 
-import { jsonbParam } from '../param.ts'
 import { jsonSource } from '../source.ts'
 import type {
   SQLJSONDenullify,
@@ -9,13 +8,10 @@ import type {
   SQLJSONValue,
 } from '../types.ts'
 import { jsonSetValue } from '../utils.ts'
+import { jsonbArray, jsonbParam } from '../values.ts'
 import { jsonBuild } from './build.ts'
 
 type AcceptableValue = any[] | SQLJSONNullish
-
-function jsonbLiteral(value: unknown) {
-  return jsonbParam(value === undefined ? null : value)
-}
 
 // The index is inlined into the SQL text, so reject anything that isn't an
 // integer at runtime: a string index from untyped input would otherwise be
@@ -37,12 +33,10 @@ function valueOrEmptyArray<T extends SQLJSONValue<AcceptableValue>>(
 }
 
 /**
- * Push a value to the end of a JSONB array.
- * Note, it will create a empty array if the target is null.
- * So it always return a valid array
+ * Append values in order, treating SQL NULL and JSON null as an empty array.
  *
  * @param target The source JSONB array
- * @param value The value to push
+ * @param values The values to append
  * @returns SQL expression representing the updated JSONB array
  *
  * @see https://www.postgresql.org/docs/current/functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
@@ -66,17 +60,15 @@ export function jsonArrayPush<
   target: Target,
   ...values: Array<ElementType | SQLJSONValue<ElementType>>
 ): SQL<SQLJSONDenullify<SourceType>> {
-  const _values = values.map((value) =>
-    isSQLWrapper(value) ? jsonBuild(value) : jsonbLiteral(value),
+  const elements = values.map((value) =>
+    isSQLWrapper(value) ? jsonBuild(value) : jsonbParam(value),
   )
-  const _value = sql`jsonb_build_array(${sql.join(_values, sql`, `)})`
-  return sql`${valueOrEmptyArray(target)} || ${_value}`
+  return sql`${valueOrEmptyArray(target)} || ${jsonbArray(elements, sql`, `)}`
 }
 
 /**
- * Set a value at a specific index in a JSONB array.
- * Note, it will create a empty array if the target is null.
- * So it always return a valid array
+ * Replace an existing element, treating SQL NULL and JSON null as an empty
+ * array. An out-of-bounds index leaves the array unchanged.
  *
  * @param target The source JSONB array
  * @param index The index to set the value at
@@ -105,14 +97,12 @@ export function jsonArraySet<
   index: number,
   value: ElementType | SQLJSONValue<ElementType>,
 ): SQL<SQLJSONDenullify<SourceType>> {
-  const _value = isSQLWrapper(value) ? jsonSetValue(value) : jsonbLiteral(value)
-  return sql`jsonb_set(${valueOrEmptyArray(target)}, '{${arrayIndex(index)}}', ${_value}, false)`
+  const element = isSQLWrapper(value) ? jsonSetValue(value) : jsonbParam(value)
+  return sql`jsonb_set(${valueOrEmptyArray(target)}, '{${arrayIndex(index)}}', ${element}, false)`
 }
 
 /**
- * Delete an element from a JSONB array at a specific index.
- * Note, it will create a empty array if the target is null.
- * So it always return a valid array
+ * Delete an element, treating SQL NULL and JSON null as an empty array.
  *
  * @param target The source JSONB array
  * @param index The index to delete from the array
