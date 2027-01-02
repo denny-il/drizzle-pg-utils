@@ -63,7 +63,7 @@ There is no default export from `@denny-il/drizzle-pg-utils/json`.
 Install the package:
 
 ```bash
-npm install @denny-il/drizzle-pg-utils
+npm install @denny-il/drizzle-pg-utils drizzle-orm@1.0.0-rc.6
 ```
 
 This example uses the root namespace import for consistency.

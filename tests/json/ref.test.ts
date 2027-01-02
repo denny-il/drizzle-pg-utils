@@ -2,12 +2,7 @@ import { isSQLWrapper, type SQL, sql } from 'drizzle-orm'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import { json } from '../../src/index.ts'
-import {
-  closeDatabase,
-  createDatabase,
-  dialect,
-  executeQuery,
-} from '../utils.ts'
+import { createDatabase, dialect, executeQuery } from '../utils.ts'
 
 describe('JSON Ref API', () => {
   type Profile = {
@@ -382,16 +377,12 @@ describe('JSON Ref API', () => {
     const client = await createDatabase()
     const source = sql<{ metadata?: { x: number } }>`'{}'::jsonb`
 
-    try {
-      const result = await executeQuery(
-        client,
-        json(source).metadata.$merge({ x: 1 }),
-      )
+    const result = await executeQuery(
+      client,
+      json(source).metadata.$merge({ x: 1 }),
+    )
 
-      expect(result).toEqual({ metadata: { x: 1 } })
-    } finally {
-      await closeDatabase(client)
-    }
+    expect(result).toEqual({ metadata: { x: 1 } })
   }, 15_000)
 
   it('coalesces path reads with a fallback value', () => {

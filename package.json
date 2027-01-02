@@ -24,74 +24,74 @@
   "type": "module",
   "exports": {
     ".": {
+      "types": "./src/index.ts",
       "import": "./src/index.ts",
-      "module-sync": "./src/index.ts",
-      "types": "./src/index.ts"
+      "module-sync": "./src/index.ts"
     },
     "./json": {
+      "types": "./src/json/index.ts",
       "import": "./src/json/index.ts",
-      "module-sync": "./src/json/index.ts",
-      "types": "./src/json/index.ts"
+      "module-sync": "./src/json/index.ts"
     },
     "./json/*": {
+      "types": "./src/json/operations/*.ts",
       "import": "./src/json/operations/*.ts",
-      "module-sync": "./src/json/operations/*.ts",
-      "types": "./src/json/operations/*.ts"
+      "module-sync": "./src/json/operations/*.ts"
     },
     "./temporal": {
+      "types": "./src/temporal/index.ts",
       "import": "./src/temporal/index.ts",
-      "module-sync": "./src/temporal/index.ts",
-      "types": "./src/temporal/index.ts"
+      "module-sync": "./src/temporal/index.ts"
     },
     "./temporal/global": {
+      "types": "./src/temporal/global.ts",
       "import": "./src/temporal/global.ts",
-      "module-sync": "./src/temporal/global.ts",
-      "types": "./src/temporal/global.ts"
+      "module-sync": "./src/temporal/global.ts"
     },
     "./temporal/polyfill": {
+      "types": "./src/temporal/polyfill.ts",
       "import": "./src/temporal/polyfill.ts",
-      "module-sync": "./src/temporal/polyfill.ts",
-      "types": "./src/temporal/polyfill.ts"
+      "module-sync": "./src/temporal/polyfill.ts"
     }
   },
   "publishConfig": {
     "exports": {
       ".": {
+        "types": "./dist/index.d.ts",
         "import": "./dist/index.js",
-        "module-sync": "./dist/index.js",
-        "types": "./dist/index.d.ts"
+        "module-sync": "./dist/index.js"
       },
       "./json": {
+        "types": "./dist/json/index.d.ts",
         "import": "./dist/json/index.js",
-        "module-sync": "./dist/json/index.js",
-        "types": "./dist/json/index.d.ts"
+        "module-sync": "./dist/json/index.js"
       },
       "./json/*": {
+        "types": "./dist/json/operations/*.d.ts",
         "import": "./dist/json/operations/*.js",
-        "module-sync": "./dist/json/operations/*.js",
-        "types": "./dist/json/operations/*.d.ts"
+        "module-sync": "./dist/json/operations/*.js"
       },
       "./temporal": {
+        "types": "./dist/temporal/index.d.ts",
         "import": "./dist/temporal/index.js",
-        "module-sync": "./dist/temporal/index.js",
-        "types": "./dist/temporal/index.d.ts"
+        "module-sync": "./dist/temporal/index.js"
       },
       "./temporal/global": {
+        "types": "./dist/temporal/global.d.ts",
         "import": "./dist/temporal/global.js",
-        "module-sync": "./dist/temporal/global.js",
-        "types": "./dist/temporal/global.d.ts"
+        "module-sync": "./dist/temporal/global.js"
       },
       "./temporal/polyfill": {
+        "types": "./dist/temporal/polyfill.d.ts",
         "import": "./dist/temporal/polyfill.js",
-        "module-sync": "./dist/temporal/polyfill.js",
-        "types": "./dist/temporal/polyfill.d.ts"
+        "module-sync": "./dist/temporal/polyfill.js"
       }
     }
   },
   "scripts": {
     "test": "vitest run",
     "test:bun": "bun run --bun vitest run",
-    "build": "tsc --build tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json",
     "check:type": "tsc --noEmit",
     "check:lint": "oxlint --deny-warnings",
     "check:fmt": "oxfmt --check",
@@ -99,18 +99,18 @@
     "fmt": "oxlint --fix && oxfmt"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.11",
-    "@types/node": "^22.20.5",
+    "@electric-sql/pglite": "0.6.4",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "^4.1.5",
-    "oxfmt": "0.74.0",
-    "oxlint": "1.89.0",
+    "effect": "^4.2.2",
+    "oxfmt": "0.85.0",
+    "oxlint": "1.100.0",
     "pg": "^8.23.1",
-    "postgres": "^3.4.9",
-    "temporal-polyfill": "^1.0.6",
-    "typescript": "7.1.0-beta",
-    "vitest": "5.0.5"
+    "postgres": "^4.4.0",
+    "temporal-polyfill": "^1.0.9",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   },
   "peerDependencies": {
     "drizzle-orm": "1.0.0-rc.6",
@@ -127,5 +127,5 @@
     "LICENSE.md",
     "README.md"
   ],
-  "packageManager": "pnpm@10.32.1+sha512.a706938f0e89ac1456b6563eab4edf1d1faf3368d1191fc5c59790e96dc918e4456ab2e67d613de1043d2e8c81f87303e6b40d4ffeca9df15ef1ad567348f2be"
+  "packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0"
 }

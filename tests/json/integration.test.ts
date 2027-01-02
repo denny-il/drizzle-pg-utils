@@ -200,7 +200,7 @@ describe('JSON Integration Tests', () => {
       const jsonNullValue = await executeQuery(db, jsonNullResult)
       const sqlNullValue = await executeQuery(db, sqlNullResult)
 
-      // JSON null becomes SQL NULL when extracted
+      // Both JSON null and SQL NULL decode to JavaScript null.
       expect(jsonNullValue).toBeNull()
       expect(sqlNullValue).toBeNull()
     })
@@ -274,7 +274,7 @@ describe('JSON Integration Tests', () => {
       expect(userIdResult).toEqual(42)
       expect(themeResult).toEqual('dark')
       expect(notificationsResult).toEqual(true)
-      expect(metadataResult).toBeNull() // JSON null becomes SQL NULL
+      expect(metadataResult).toBeNull()
     })
   })
 
@@ -589,42 +589,24 @@ describe('JSON Integration Tests', () => {
       expect(result).toEqual({ config: { newKey: 'newValue' } })
     })
 
-    it('should handle $default with null vs empty vs missing arrays', async () => {
-      const withNull = sql<{ items?: string[] }>`'{"items": null}'::jsonb`
-      const withEmpty = sql<{ items?: string[] }>`'{"items": []}'::jsonb`
-      const missing = sql<{ items?: string[] }>`'{}'::jsonb`
-
-      // Test adding to arrays with $default - should behave differently
-      const results = await Promise.all([
-        // Null array: should use default, then add to it
-        executeQuery(
-          db,
-          jsonSet(withNull).items.$default(['item1'])['1'].$set('item2'),
-        ),
-        // Empty array: should preserve empty, then add to it
-        executeQuery(
-          db,
-          jsonSet(withEmpty).items.$default(['item1'])['0'].$set('item2'),
-        ),
-        // Missing array: should use default, then add to it
-        executeQuery(
-          db,
-          jsonSet(missing).items.$default(['item1'])['1'].$set('item2'),
-        ),
-        executeQuery(
-          db,
-          jsonSet(withEmpty).items.$default(['item1'])['2'].$set('item2'),
-        ),
-      ])
-
-      expect(results[0]).toEqual({ items: ['item1', 'item2'] })
-      expect(results[1]).toEqual({ items: ['item2'] })
-      expect(results[2]).toEqual({ items: ['item1', 'item2'] })
-
-      // TODO: this is an interesting case, postgres does not create an empty values in the array
-      // when setting an item at out of bounds index, need to find if thats documented anywhere
-      expect(results[3]).toEqual({ items: ['item2'] })
-    })
+    it.each([
+      { source: { items: null }, index: 1, expected: ['item1', 'item2'] },
+      { source: { items: [] }, index: 0, expected: ['item2'] },
+      { source: {}, index: 1, expected: ['item1', 'item2'] },
+      // jsonb_set appends at an out-of-bounds positive index without padding.
+      { source: { items: [] }, index: 2, expected: ['item2'] },
+    ])(
+      'defaults $source and sets index $index',
+      async ({ source, index, expected }) => {
+        const doc = sql<{
+          items?: string[] | null
+        }>`${JSON.stringify(source)}::text::jsonb`
+        const updated = jsonSet(doc)
+          .items.$default(['item1'])
+          [index].$set('item2')
+        expect(await executeQuery(db, updated)).toEqual({ items: expected })
+      },
+    )
 
     it('should handle deeply nested $default chains with partial structures', async () => {
       const baseValue = sql<{
@@ -1089,24 +1071,11 @@ describe('JSON Integration Tests', () => {
         mixed: (string | number | boolean | null)[]
       }>`'{"mixed": ["string", 42, true, null, false, 0]}'::jsonb`
 
-      // Access individual array elements using proper accessor pattern
-      const accessor = jsonAccess(mixedArray)
-
-      const results = await Promise.all([
-        executeQuery(db, accessor.mixed['0'].$value),
-        executeQuery(db, accessor.mixed['1'].$value),
-        executeQuery(db, accessor.mixed['2'].$value),
-        executeQuery(db, accessor.mixed['3'].$value),
-        executeQuery(db, accessor.mixed['4'].$value),
-        executeQuery(db, accessor.mixed['5'].$value),
-      ])
-
-      expect(results[0]).toEqual('string')
-      expect(results[1]).toEqual(42)
-      expect(results[2]).toEqual(true)
-      expect(results[3]).toBeNull() // JSON null becomes SQL NULL via $value
-      expect(results[4]).toEqual(false)
-      expect(results[5]).toEqual(0)
+      const { mixed } = jsonAccess(mixedArray)
+      const expected = ['string', 42, true, null, false, 0]
+      for (const [index, value] of expected.entries()) {
+        expect(await executeQuery(db, mixed[index].$value)).toEqual(value)
+      }
     })
 
     it('should handle empty objects and arrays', async () => {
@@ -1292,32 +1261,26 @@ describe('JSON Integration Tests', () => {
         }
       }>`'{"app": {"modules": {"auth": {"enabled": true, "providers": ["google", "github"]}, "db": {"host": "localhost", "connections": [1, 2, 3]}}, "metadata": {"version": "1.0.0", "build": 123}}}'::jsonb`
 
-      // Use jsonAccess to access deeply nested values
-      const authEnabled =
-        jsonAccess(complexData).app.modules.auth.enabled.$value
-      const firstProvider =
-        jsonAccess(complexData).app.modules.auth.providers['0'].$value
-      const dbHost = jsonAccess(complexData).app.modules.db.host.$value
-      const firstConnection =
-        jsonAccess(complexData).app.modules.db.connections['0'].$value
-      const version = jsonAccess(complexData).app.metadata.version.$value
-      const buildNumber = jsonAccess(complexData).app.metadata.build.$value
+      const { modules, metadata } = jsonAccess(complexData).app
+      const [row] = await db
+        .select({
+          authEnabled: modules.auth.enabled.$value,
+          firstProvider: modules.auth.providers[0].$value,
+          dbHost: modules.db.host.$value,
+          firstConnection: modules.db.connections[0].$value,
+          version: metadata.version.$value,
+          build: metadata.build.$value,
+        })
+        .from(sql`(values (1)) as seed(id)`)
 
-      const results = await Promise.all([
-        executeQuery(db, authEnabled),
-        executeQuery(db, firstProvider),
-        executeQuery(db, dbHost),
-        executeQuery(db, firstConnection),
-        executeQuery(db, version),
-        executeQuery(db, buildNumber),
-      ])
-
-      expect(results[0]).toBe(true)
-      expect(results[1]).toBe('google')
-      expect(results[2]).toBe('localhost')
-      expect(results[3]).toBe(1)
-      expect(results[4]).toBe('1.0.0')
-      expect(results[5]).toBe(123)
+      expect(row).toEqual({
+        authEnabled: true,
+        firstProvider: 'google',
+        dbHost: 'localhost',
+        firstConnection: 1,
+        version: '1.0.0',
+        build: 123,
+      })
     })
 
     it('should demonstrate jsonMerge with different data types', async () => {

@@ -63,7 +63,7 @@ All three expose the same helper shapes once bound: `.column(...)` for every typ
 Install the package:
 
 ```bash
-npm install @denny-il/drizzle-pg-utils
+npm install @denny-il/drizzle-pg-utils drizzle-orm@1.0.0-rc.6
 ```
 
 If your runtime does not provide `Temporal`, add a polyfill too:

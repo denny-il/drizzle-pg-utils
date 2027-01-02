@@ -7,10 +7,10 @@ A TypeScript library providing type-safe utilities for working with PostgreSQL J
 ### Installation
 
 ```bash
-npm install @denny-il/drizzle-pg-utils
+npm install @denny-il/drizzle-pg-utils drizzle-orm@1.0.0-rc.6
 ```
 
-Requires `drizzle-orm` `1.0.0-rc.6`.
+CI covers Node.js 22, 24, and 26 with PostgreSQL 15–19, plus Bun with Drizzle’s Postgres driver.
 
 ### Supported drivers
 

@@ -268,7 +268,7 @@ describe('JSON regression cases', () => {
     expectTypeOf(json.build({ doc: table.doc })).toEqualTypeOf<
       SQL<{ doc: { value: string } | null }>
     >()
-    expectTypeOf(json.coalesce(table.doc, { value: 'fallback' })).toMatchTypeOf<
+    expectTypeOf(json.coalesce(table.doc, { value: 'fallback' })).toExtend<
       SQL<{ value: string }>
     >()
   })
