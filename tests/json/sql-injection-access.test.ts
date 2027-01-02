@@ -1,8 +1,7 @@
-import { access } from '@denny-il/drizzle-pg-utils/json'
+import { json } from '@denny-il/drizzle-pg-utils/json'
 import { sql } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { jsonAccess } from '../../src/json/operations/access.ts'
 import {
   createDatabase,
   dialect,
@@ -38,11 +37,11 @@ const hostileKeys = [
   ') from pg_catalog.pg_class --',
 ] as const
 
-describe('jsonAccess SQL injection hardening', () => {
+describe('JSON path SQL injection hardening', () => {
   it.each(hostileKeys)(
     'renders hostile key %s as one escaped path literal',
     (key) => {
-      const accessor = jsonAccess(emptyJson) as any
+      const accessor = json(emptyJson) as any
       const query = dialect.sqlToQuery(accessor[key].$value)
 
       expect(query.params).toEqual([])
@@ -55,7 +54,7 @@ describe('jsonAccess SQL injection hardening', () => {
   it('renders hostile nested keys as separate escaped path literals', () => {
     const firstKey = "safe','stolen"
     const secondKey = "leaf'); drop table users; --"
-    const accessor = jsonAccess(emptyJson) as any
+    const accessor = json(emptyJson) as any
     const query = dialect.sqlToQuery(accessor.root[firstKey][secondKey].$text)
 
     expect(query.params).toEqual([])
@@ -75,7 +74,7 @@ describe('jsonAccess SQL injection hardening', () => {
       },
       list: ['array-zero', 'array-one'],
     })
-    const accessor = jsonAccess(document) as any
+    const accessor = json(document) as any
 
     await expect(executeQuery(db, accessor.numeric['0'].$text)).resolves.toBe(
       'zero-key',
@@ -112,7 +111,7 @@ describe('jsonAccess SQL injection hardening', () => {
       },
       [statementKey]: 'literal-statement',
     })
-    const accessor = jsonAccess(document) as any
+    const accessor = json(document) as any
 
     await expect(executeQuery(db, accessor[pivotKey].$text)).resolves.toBe(
       'literal-pivot',
@@ -128,26 +127,23 @@ describe('jsonAccess SQL injection hardening', () => {
     ).resolves.toBeNull()
   })
 
-  it('applies same escaping through public access alias', async () => {
+  it('escapes dynamic read paths passed to $key', async () => {
     const key = "x' OR '1'='1"
     const document = jsonLiteral({ [key]: 'alias-hit' })
-    const accessor = access(document) as any
-    const query = dialect.sqlToQuery(accessor[key].$text)
+    const accessor = json(document).$key(key)
+    const query = dialect.sqlToQuery(accessor.$text)
 
     expect(query.params).toEqual([])
     expect(query.sql).toBe(
       `jsonb_extract_path_text(${sqlString(JSON.stringify({ [key]: 'alias-hit' }))}::jsonb, ${sqlString(key)})`,
     )
-    await expect(executeQuery(db, accessor[key].$text)).resolves.toBe(
-      'alias-hit',
-    )
+    await expect(executeQuery(db, accessor.$text)).resolves.toBe('alias-hit')
   })
 
-  it('rejects symbol path segments instead of coercing them into SQL', () => {
-    const accessor = jsonAccess(emptyJson) as any
+  it('ignores symbols without treating them as JSON path segments', () => {
+    const accessor = json(emptyJson)
 
-    expect(() => accessor[Symbol.for('json-path')]).toThrow(
-      'Symbols are not supported in JSON paths',
-    )
+    expect(Reflect.get(accessor, Symbol.for('json-path'))).toBeUndefined()
+    expect(dialect.sqlToQuery(accessor.$value).sql).toBe("'{}'::jsonb")
   })
 })

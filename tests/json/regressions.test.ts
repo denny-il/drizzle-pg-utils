@@ -1,6 +1,7 @@
-import { type SQL, sql } from 'drizzle-orm'
+import { eq, type SQL, sql } from 'drizzle-orm'
 import {
   bigint,
+  customType,
   jsonb,
   numeric,
   pgTable,
@@ -24,6 +25,64 @@ beforeAll(async () => {
 })
 
 describe('JSON regression cases', () => {
+  it('reads JSON and text through constrained generic paths', async () => {
+    function identifiers<T extends { record: { id: number } }>(source: SQL<T>) {
+      return {
+        value: json(source).record.id.$value,
+        text: json(source).record.id.$text,
+      }
+    }
+    const fields = identifiers(json.build({ record: { id: 42 }, other: true }))
+    const [row] = await db.select(fields).from(sql`(values (1)) as seed(id)`)
+    expect(row).toEqual({ value: 42, text: '42' })
+  })
+
+  it('preserves constrained paths through nullable documents and fields', async () => {
+    function identifiers<
+      T extends { record: { id: number } },
+      U extends { id: number },
+    >(doc: SQL<T | null>, nested: SQL<{ record?: U | null }>) {
+      return {
+        id: json(doc).record.id.$value,
+        optional: json(nested).record.id.$text,
+      }
+    }
+    const fields = identifiers(
+      sql<{ record: { id: number } } | null>`'{"record":{"id":42}}'::jsonb`,
+      sql<{ record?: { id: number } | null }>`'{"record":null}'::jsonb`,
+    )
+    expectTypeOf(fields.id).toEqualTypeOf<SQL<number | null>>()
+    expectTypeOf(fields.optional).toEqualTypeOf<SQL<string | null>>()
+    const [row] = await db.select(fields).from(sql`(values (1)) as seed(id)`)
+    expect(row).toEqual({ id: 42, optional: null })
+  })
+
+  it('filters strings as text and distinguishes JSON null from missing keys', async () => {
+    const profile = json(
+      sql<{
+        theme: string
+        explicit: null
+        missing?: string
+      }>`'{"theme":"dark","explicit":null}'::jsonb`,
+    )
+    const [row] = await db
+      .select({
+        theme: profile.theme.$value,
+        explicit: sql<boolean>`${profile.explicit.$value} is null`,
+        asText: sql<boolean>`${profile.explicit.$text} is null`,
+        missing: sql<boolean>`${profile.missing.$value} is null`,
+      })
+      .from(sql`(values (1)) as seed(id)`)
+      .where(eq(profile.theme.$text, 'dark'))
+
+    expect(row).toEqual({
+      theme: 'dark',
+      explicit: false,
+      asText: true,
+      missing: true,
+    })
+  })
+
   it('extracts JSONB and text at the 100th path segment', async () => {
     const keys = Array.from({ length: 100 }, (_, i) => `key,${i}'`)
     const nested = keys.reduceRight<unknown>(
@@ -65,6 +124,156 @@ describe('JSON regression cases', () => {
     expect(await executeQuery(db, pushed)).toEqual({
       items: [-1, ...values, 100],
     })
+  })
+
+  it('merges JSONB expressions without re-encoding serialized documents', async () => {
+    const doc = json(sql<{ keep: boolean }>`'{"keep":true}'::jsonb`)
+    const serialized = JSON.stringify({ value: 42 })
+    const merged = doc.$merge(sql`${serialized}::text::jsonb`)
+    expect(await executeQuery(db, merged)).toEqual({ keep: true, value: 42 })
+    expect(await executeQuery(db, doc.$merge(sql`'{"value":42}'`))).toEqual({
+      keep: true,
+      value: 42,
+    })
+    const nullMerge = doc.$merge(sql`null`)
+    expectTypeOf(nullMerge).toEqualTypeOf<SQL<unknown>>()
+    expectTypeOf(merged).toEqualTypeOf<SQL<unknown>>()
+    expectTypeOf(doc.$merge(sql`null`.as('overlay'))).toEqualTypeOf<
+      SQL<unknown>
+    >()
+    expectTypeOf(doc.$merge(sql<any>`null`)).toEqualTypeOf<SQL<unknown>>()
+    expect(await executeQuery(db, nullMerge)).toEqual([{ keep: true }, null])
+  })
+
+  it('merges bound strings and computed SQL scalars with json.build', async () => {
+    const doc = sql<{ items: (string | number)[] }>`'{"items":[]}'::jsonb`
+    const merged = json(doc).$pipe(
+      (ref) => ref.items.$merge(json.build(sql<string>`${'42'}`)),
+      (ref) => ref.items.$merge(json.build(sql<number>`1 + 2`)),
+    )
+    expect(await executeQuery(db, merged)).toEqual({ items: ['42', 3] })
+    expect(
+      await executeQuery(db, json(sql<string[]>`'[]'::jsonb`).$merge('hello')),
+    ).toEqual(['hello'])
+  })
+
+  it('keeps nullable column results in sync with PostgreSQL', async () => {
+    type Doc = { value: string }
+    const table = pgTable('nullable_root', { doc: jsonb().$type<Doc>() })
+    await db.execute(sql`create table nullable_root (doc jsonb)`)
+    await db.insert(table).values({ doc: null })
+    const ref = json(table.doc)
+    const overlay = json.build({ extra: true })
+    const updated = ref.value.$set('new')
+    const merged = json.merge(table.doc, overlay)
+    const mergedRef = ref.$merge(overlay)
+    const hasValue = ref.value.$contains('new')
+    const containsDoc = json(json.build({ value: 'new' })).$contains(table.doc)
+    expectTypeOf(ref.getSQL()).toEqualTypeOf<SQL<Doc | null>>()
+    expectTypeOf(updated).toEqualTypeOf<SQL<Doc | null>>()
+    expectTypeOf(merged).toEqualTypeOf<
+      SQL<{ value: string; extra: true } | [null, { extra: true }]>
+    >()
+    expectTypeOf(mergedRef).toEqualTypeOf<typeof merged>()
+    expectTypeOf(hasValue).toEqualTypeOf<SQL<boolean | null>>()
+    expectTypeOf(containsDoc).toEqualTypeOf<SQL<boolean | null>>()
+    const [row] = await db
+      .select({ updated, merged, mergedRef, hasValue, containsDoc })
+      .from(table)
+    expect(row).toEqual({
+      updated: null,
+      merged: [null, { extra: true }],
+      mergedRef: [null, { extra: true }],
+      hasValue: null,
+      containsDoc: null,
+    })
+  })
+
+  it('merges generic patches and typed custom JSONB columns', async () => {
+    type Doc = { name: string; count: number }
+    const patch = customType<{ data: { count: number } }>({
+      dataType: () => 'jsonb',
+    })
+    const overlays = pgTable('overlays', { patch: patch().notNull() })
+    const source = sql<Doc>`'{"name":"John","count":1}'::jsonb`
+    function update<Value extends Partial<Doc>>(value: Value) {
+      return json(source).$merge(value)
+    }
+    const renamed = update({ name: 'Ada' })
+    const updated = json(renamed).$pipe((s) => s.$merge(overlays.patch))
+    expectTypeOf(renamed).toEqualTypeOf<SQL<Doc>>()
+    expectTypeOf(updated).toEqualTypeOf<SQL<Doc>>()
+    const [row] = await db
+      .select({ updated })
+      .from(sql`(values ('{"count":2}'::jsonb)) as overlays(patch)`)
+    expect(row.updated).toEqual({ name: 'Ada', count: 2 })
+  })
+
+  it('infers shape-changing root merges and keeps compatible pipe steps', async () => {
+    const source = sql<{ id: number }>`'{"id":1}'::jsonb`
+    const doc = json(source)
+    const replaced = doc.$merge({ id: 'other' })
+    const pair = doc.$merge(42)
+    const updated = doc.$pipe((ref) => ref.$merge({ id: 2 }))
+    expectTypeOf(replaced).toEqualTypeOf<SQL<{ readonly id: 'other' }>>()
+    expectTypeOf(pair).toEqualTypeOf<SQL<[{ id: number }, 42]>>()
+    expectTypeOf(updated).toEqualTypeOf<SQL<{ id: number }>>()
+    expect(await executeQuery(db, replaced)).toEqual({ id: 'other' })
+    expect(await executeQuery(db, pair)).toEqual([{ id: 1 }, 42])
+    expect(await executeQuery(db, updated)).toEqual({ id: 2 })
+  })
+
+  it.each([
+    [true, { name: 'Ada', count: 1 }],
+    [false, { name: 'John', count: 2 }],
+  ] as const)(
+    'preserves the document across a conditional merge (rename = %s)',
+    async (rename, expected) => {
+      type Doc = { name: string; count: number }
+      const source = sql<Doc>`'{"name":"John","count":1}'::jsonb`
+      const updated = json(source).$pipe((s) =>
+        s.$merge(rename ? { name: 'Ada' } : { count: 2 }),
+      )
+      expectTypeOf(updated).toEqualTypeOf<SQL<Doc>>()
+      expect(await executeQuery(db, updated)).toEqual(expected)
+    },
+  )
+
+  it('preserves literal unions, tuples and SQL fields in compatible merges', async () => {
+    type Settings = {
+      theme: 'dark' | 'light'
+      view: { size: [number, number]; name: string }
+      tags: string[]
+    }
+    const doc = sql<Settings>`'{"theme":"light","view":{"size":[1,2],"name":"old"},"tags":[]}'::jsonb`
+    const updated = json(doc).$pipe(
+      (s) => s.$merge({ theme: 'dark' }),
+      (s) => s.$merge({ view: { size: [3, 4], name: sql`lower('NEW')` } }),
+      (s) => s.$merge({ tags: [sql`lower('FIRST')`] }),
+      (s) => s.$merge(json(sql<{ extra: number }>`'{"extra":1}'::jsonb`)),
+    )
+    expectTypeOf(updated).toEqualTypeOf<SQL<Settings>>()
+    expect(await executeQuery(db, updated)).toEqual({
+      theme: 'dark',
+      view: { size: [3, 4], name: 'new' },
+      tags: ['first'],
+      extra: 1,
+    })
+  })
+
+  it('keeps null-only paths readable and restricts defaults to nested objects', async () => {
+    const doc = sql<{ flag: null } | null>`'{"flag":null}'::jsonb`
+    const flag = json(doc).flag.$value
+    const predicate = json(doc).flag.$contains(null)
+    expectTypeOf(flag).toEqualTypeOf<SQL<null>>()
+    expectTypeOf(predicate).toEqualTypeOf<SQL<boolean | null>>()
+    expectTypeOf(json(doc)).not.toHaveProperty('$default')
+    expectTypeOf(json(doc).flag).not.toHaveProperty('$default')
+    expectTypeOf(json(doc).flag).not.toHaveProperty('$push')
+    expect(await executeQuery(db, predicate)).toBe(true)
+    expect(
+      await executeQuery(db, json(sql<null>`'null'::jsonb`).$contains(null)),
+    ).toBe(true)
   })
 
   it.each(['hello', '42', '', 42, true, null])(
@@ -123,7 +332,7 @@ describe('JSON regression cases', () => {
     ])
   })
 
-  it('evaluates volatile sources once across legacy defaults', async () => {
+  it('evaluates a volatile source once when chaining $default and $set', async () => {
     await db.execute(sql`create sequence json_default_evaluations`)
     const source = sql<{
       stamp: number
@@ -132,7 +341,7 @@ describe('JSON regression cases', () => {
     expect(
       await executeQuery(
         db,
-        json.set(source).config.$default({ count: 0 }).count.$set(2),
+        json(source).config.$default({ count: 0 }).count.$set(2),
       ),
     ).toEqual({ stamp: 1, config: { count: 2 } })
     expect(
@@ -273,12 +482,12 @@ describe('JSON regression cases', () => {
     ).toEqual(['hello'])
   })
 
-  it('uses an empty string as an exact legacy set path', async () => {
+  it('uses an empty string as an exact $set path', async () => {
     const source = sql<{
       '': { value: number }
       keep: boolean
     }>`'{"":{"value":1},"keep":true}'::jsonb`
-    expect(await executeQuery(db, json.set(source)[''].value.$set(2))).toEqual({
+    expect(await executeQuery(db, json(source)[''].value.$set(2))).toEqual({
       '': { value: 2 },
       keep: true,
     })
@@ -290,7 +499,6 @@ describe('JSON regression cases', () => {
       a: number
       b: number
     }>`'{"a":1}'::jsonb || '{"b":2}'::jsonb`
-    expect(await executeQuery(db, json.contains(source, value))).toBe(true)
     expect(await executeQuery(db, json(source).$contains(value))).toBe(true)
   })
 

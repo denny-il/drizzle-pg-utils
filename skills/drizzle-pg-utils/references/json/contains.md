@@ -2,8 +2,6 @@
 
 Use `.$contains(...)` on a ref for JSONB `@>` predicates rooted at the original JSONB source.
 
-`contains(...)` (`json.contains`, `jsonContains`) is deprecated. Replace `json.contains(source).path.$contains(value)` with `json(source).path.$contains(value)`, and `json.contains(source, value)` with `json(source).$contains(value)`.
-
 ## Imports
 
 ```typescript

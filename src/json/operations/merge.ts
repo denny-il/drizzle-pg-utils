@@ -1,58 +1,20 @@
 import { type SQL, sql } from 'drizzle-orm'
-import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import type {
-  SQLJSONDenullify,
+  SQLJSONExtractType,
+  SQLJSONNullify,
   SQLJSONIsNullish,
   SQLJSONValue,
 } from '../types.ts'
 import { normalizeNullish } from '../utils.ts'
 
-/**
- * Type helper to determine the result type of merging two JSON values
- * Following PostgreSQL JSONB || operator behavior:
- *
- * Special NULL handling:
- * - If left is SQL NULL, result is right operand
- * - If right is SQL NULL, result is left operand
- * - If both are SQL NULL, result is SQL NULL
- *
- * For non-NULL values:
- * - Arrays + Arrays = Combined array
- * - Objects + Objects = Merged object (right takes precedence on duplicate keys)
- * - Array + Non-array = Array with non-array appended (including JSON null)
- * - Non-array + Array = Array with non-array prepended (including JSON null)
- * - Non-array + Non-array = Array containing both values (including JSON null)
- *
- * Note: JSON null ('null'::jsonb) is treated as a literal value, not as absence of value
- * Note: SQL NULL is handled specially by || operator (acts like COALESCE)
- */
-/**
- * Type helper to determine the result type of merging two JSON values
- * Following PostgreSQL JSONB || operator behavior with SQL NULL normalization:
- *
- * SQL NULL normalization:
- * - SQL NULL values are converted to JSON null ('null'::jsonb) before merging
- * - This ensures consistent behavior regardless of SQL NULL vs JSON null
- *
- * For normalized values:
- * - Arrays + Arrays = Combined array
- * - Objects + Objects = Merged object (right takes precedence on duplicate keys)
- * - Array + Non-array = Array with non-array appended (including JSON null)
- * - Non-array + Array = Array with non-array prepended (including JSON null)
- * - Non-array + Non-array = Array containing both values (including JSON null)
- *
- * Note: All null values are treated as JSON null literals after normalization
- */
-type SQLJSONMergeResult<Left, Right> =
-  // Since we normalize SQL NULL to JSON null with COALESCE, the result is always a concrete JSON value
-  // We work with the actual types, converting any potential SQL NULL to JSON null
-  SQLJSONMergeResultInternal<
-    SQLJSONIsNullish<Left> extends true ? SQLJSONDenullify<Left> | null : Left,
-    SQLJSONIsNullish<Right> extends true
-      ? SQLJSONDenullify<Right> | null
-      : Right
-  >
+// SQL NULL operands are converted to JSON null before applying ||.
+export type SQLJSONMergeResult<Left, Right> = unknown extends Left | Right
+  ? unknown
+  : SQLJSONMergeResultInternal<
+      SQLJSONNullify<SQLJSONIsNullish<Left>, Left>,
+      SQLJSONNullify<SQLJSONIsNullish<Right>, Right>
+    >
 
 type SQLJSONOptionalKeys<T> = {
   [K in keyof T]-?: {} extends Pick<T, K> ? K : never
@@ -75,37 +37,17 @@ type SQLJSONMergeObjects<Left, Right> = SQLJSONSimplify<
     }
 >
 
-type SQLJSONMergeResultInternal<Left, Right> =
-  // If both are arrays, result is an array containing elements from both
-  Left extends readonly any[]
-    ? Right extends readonly any[]
-      ? [...Left, ...Right]
-      : [...Left, Right]
-    : // If left is not array but right is, convert left to single-element array and concatenate
-      Right extends readonly any[]
-      ? [Left, ...Right]
-      : // Check for JSON null explicitly first, since null extends Record<string, any> in TS
-        Left extends null
-        ? Right extends null
-          ? [null, null]
-          : Right extends Record<string, any>
-            ? [null, Right]
-            : [Left, Right]
-        : Right extends null
-          ? Left extends Record<string, any>
-            ? [Left, null]
-            : [Left, Right]
-          : // If both are objects (and neither is JSON null), merge them (right takes precedence)
-            Left extends Record<string, any>
-            ? Right extends Record<string, any>
-              ? SQLJSONMergeObjects<Left, Right>
-              : // Object + Non-object = Array containing both
-                [Left, Right]
-            : // If left is not object/array, but right is object, create array
-              Right extends Record<string, any>
-              ? [Left, Right]
-              : // Both are primitives, create array
-                [Left, Right]
+type SQLJSONMergeResultInternal<Left, Right> = Left extends readonly unknown[]
+  ? Right extends readonly unknown[]
+    ? [...Left, ...Right]
+    : [...Left, Right]
+  : Right extends readonly unknown[]
+    ? [Left, ...Right]
+    : Left extends object
+      ? Right extends object
+        ? SQLJSONMergeObjects<Left, Right>
+        : [Left, Right]
+      : [Left, Right]
 
 /**
  * Merge two JSONB values using PostgreSQL's || operator with SQL NULL normalization
@@ -153,30 +95,10 @@ type SQLJSONMergeResultInternal<Left, Right> =
 export function jsonMerge<
   Left extends SQLJSONValue,
   Right extends SQLJSONValue,
-  LeftType extends (Left extends AnyPgColumn
-    ? Left['_']['data']
-    : Left extends SQL<any> | SQL.Aliased<any>
-      ? Left['_']['type']
-      : never) = Left extends AnyPgColumn
-    ? Left['_']['data']
-    : Left extends SQL<any> | SQL.Aliased<any>
-      ? Left['_']['type']
-      : never,
-  RightType extends (Right extends AnyPgColumn
-    ? Right['_']['data']
-    : Right extends SQL<any> | SQL.Aliased<any>
-      ? Right['_']['type']
-      : never) = Right extends AnyPgColumn
-    ? Right['_']['data']
-    : Right extends SQL<any> | SQL.Aliased<any>
-      ? Right['_']['type']
-      : never,
-  // For merge operations, we work with the full types including null
-  // because JSON null is treated as a literal value, not as absence of value
+  LeftType extends SQLJSONExtractType<Left> = SQLJSONExtractType<Left>,
+  RightType extends SQLJSONExtractType<Right> = SQLJSONExtractType<Right>,
   MergedType extends SQLJSONMergeResult<LeftType, RightType> =
     SQLJSONMergeResult<LeftType, RightType>,
-  // Since we use COALESCE to convert SQL NULL to JSON null, the result is never SQL NULL
-  // The result can only be nullish if the operation itself could fail (which it can't for ||)
   FinalType = MergedType,
 >(left: Left, right: Right): SQL<FinalType> {
   return sql`${normalizeNullish(left)} || ${normalizeNullish(right)}` as SQL<FinalType>

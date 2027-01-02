@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { json } from '../../src/index.ts'
 import { jsonArraySet } from '../../src/json/operations/array.ts'
-import { jsonSet } from '../../src/json/operations/set.ts'
 import { createDatabase, executeQuery, type TestDatabase } from '../utils.ts'
 
 let db: TestDatabase
@@ -37,10 +36,16 @@ describe('SQL NULL values in JSON writes', () => {
     ).resolves.toEqual({ keep: 'yes', target: null, items: ['a', 'b'] })
   })
 
-  it('jsonSet $set keeps the document when the value is SQL NULL', async () => {
-    await expect(
-      executeQuery(db, jsonSet(doc).target.$set(noRow)),
-    ).resolves.toEqual({ keep: 'yes', target: null, items: ['a', 'b'] })
+  it('keeps updates made before a pipe step writes SQL NULL', async () => {
+    const result = json(doc).$pipe(
+      (s) => s.keep.$set('changed'),
+      (s) => s.target.$set(noRow),
+    )
+    await expect(executeQuery(db, result)).resolves.toEqual({
+      keep: 'changed',
+      target: null,
+      items: ['a', 'b'],
+    })
   })
 
   it('ref $default keeps the document when the default is SQL NULL', async () => {
@@ -54,13 +59,15 @@ describe('SQL NULL values in JSON writes', () => {
     })
   })
 
-  it('jsonSet $default keeps the document when the default is SQL NULL', async () => {
-    const result = jsonSet(doc)
+  it('preserves the document when writing below a SQL NULL default', async () => {
+    const result = json(doc)
       .optional.$default(sql`NULL::jsonb`)
       .nested.$set('value')
 
-    await expect(executeQuery(db, result)).resolves.toMatchObject({
+    await expect(executeQuery(db, result)).resolves.toEqual({
       keep: 'yes',
+      target: 'old',
+      items: ['a', 'b'],
       optional: null,
     })
   })

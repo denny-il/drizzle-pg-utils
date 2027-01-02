@@ -1,9 +1,8 @@
 import { sql } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import * as json from '../../src/json/index.ts'
+import { json } from '../../src/json/index.ts'
 import { jsonBuild } from '../../src/json/operations/build.ts'
-import { jsonContains } from '../../src/json/operations/contains.ts'
 import {
   createDatabase,
   dialect,
@@ -21,7 +20,7 @@ describe('JSON Contains SQL injection and misuse resistance', () => {
   it('keeps malicious direct containment values parameterized', async () => {
     const source = sql`'{"safe":true,"payload":"kept"}'::jsonb`
     const maliciousValue = `value'); drop table contains_sentinel; --`
-    const result = jsonContains(source, { payload: maliciousValue })
+    const result = json(source).$contains({ payload: maliciousValue })
     const query = dialect.sqlToQuery(result)
 
     expect(query.sql).toBe(
@@ -36,7 +35,7 @@ describe('JSON Contains SQL injection and misuse resistance', () => {
     const maliciousPath = `profile"} || '{"admin":true}'::jsonb || '{"profile`
     const maliciousValue = `dark'); select pg_sleep(99); --`
     const source = sql`'{"profile\":{\"theme\":\"dark\"}}'::jsonb`
-    const result = (jsonContains(source) as any)[maliciousPath].$contains(
+    const result = (json(source) as any)[maliciousPath].$contains(
       maliciousValue,
     )
     const query = dialect.sqlToQuery(result)
@@ -55,8 +54,7 @@ describe('JSON Contains SQL injection and misuse resistance', () => {
   it('preserves SQLWrapper placeholders and params as caller-controlled SQL', () => {
     const payload = `wrapped'); drop table contains_sentinel; --`
     const source = sql`'{"payload":"wrapped"}'::jsonb`
-    const result = jsonContains(
-      source,
+    const result = json(source).$contains(
       sql`jsonb_build_object('payload', ${payload})`,
     )
     const query = dialect.sqlToQuery(result)
@@ -68,15 +66,17 @@ describe('JSON Contains SQL injection and misuse resistance', () => {
     expect(query.params).toEqual([payload])
   })
 
-  it('public contains alias generates the same SQL and params as jsonContains', () => {
+  it('parameterizes dynamic keys and values passed through $key', () => {
     const source = jsonBuild({ stable: true })
-    const value: any = {
-      payload: `alias'); drop table contains_sentinel; --`,
-    }
-
-    expect(dialect.sqlToQuery(json.contains(source, value))).toEqual(
-      dialect.sqlToQuery(jsonContains(source, value)),
-    )
+    const key = "payload'); drop table contains_sentinel; --"
+    const value = "alias'); drop table contains_sentinel; --"
+    const query = dialect.sqlToQuery(json(source).$key(key).$contains(value))
+    expect(query.sql).not.toContain(key)
+    expect(query.sql).not.toContain(value)
+    expect(query.params).toEqual([
+      JSON.stringify(true),
+      JSON.stringify({ [key]: value }),
+    ])
   })
 
   it('preserves malicious containment data at runtime without executing it', async () => {
@@ -95,7 +95,7 @@ describe('JSON Contains SQL injection and misuse resistance', () => {
     await expect(
       executeQuery(
         db,
-        jsonContains(source, { [maliciousKey]: maliciousValue }),
+        json(source).$contains({ [maliciousKey]: maliciousValue }),
       ),
     ).resolves.toBe(true)
     await expect(

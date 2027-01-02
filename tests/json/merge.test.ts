@@ -234,47 +234,6 @@ describe('JSON Merge Operations', () => {
     })
   })
 
-  describe('Raw SQL NULL Semantics', () => {
-    it('does not normalize SQL NULL on the left', () => {
-      const nullValue = sql`NULL::jsonb`
-      const obj = sql<{ a: string }>`${sql.raw(objAValueSql)}`
-
-      const result = jsonMerge(nullValue, obj)
-      const query = dialect.sqlToQuery(result)
-
-      expect(query.params).toEqual([])
-      expect(query.sql).toBe(
-        `coalesce(NULL::jsonb, 'null'::jsonb) || coalesce(${objAValueSql}, 'null'::jsonb)`,
-      )
-    })
-
-    it('does not normalize SQL NULL on the right', () => {
-      const obj = sql<{ a: string }>`${sql.raw(objAValueSql)}`
-      const nullValue = sql`NULL::jsonb`
-
-      const result = jsonMerge(obj, nullValue)
-      const query = dialect.sqlToQuery(result)
-
-      expect(query.params).toEqual([])
-      expect(query.sql).toBe(
-        `coalesce(${objAValueSql}, 'null'::jsonb) || coalesce(NULL::jsonb, 'null'::jsonb)`,
-      )
-    })
-
-    it('preserves SQL NULL on both sides', () => {
-      const nullValue1 = sql`NULL::jsonb`
-      const nullValue2 = sql`NULL::jsonb`
-
-      const result = jsonMerge(nullValue1, nullValue2)
-      const query = dialect.sqlToQuery(result)
-
-      expect(query.params).toEqual([])
-      expect(query.sql).toBe(
-        `coalesce(NULL::jsonb, 'null'::jsonb) || coalesce(NULL::jsonb, 'null'::jsonb)`,
-      )
-    })
-  })
-
   describe('Type Safety', () => {
     it('has correct return type for object merge', () => {
       const obj1 = sql<{ a: string }>`'{"a": "hello"}'::jsonb`
@@ -338,7 +297,7 @@ describe('JSON Merge Operations', () => {
       const arr2 = sql<string[]>`'["b"]'::jsonb`
 
       const result = jsonMerge(arr1, arr2)
-      expectTypeOf(result).toEqualTypeOf<SQL<string[] & string[]>>()
+      expectTypeOf(result).toEqualTypeOf<SQL<string[]>>()
     })
 
     it('has correct return type for mixed merge', () => {
@@ -478,15 +437,9 @@ describe('JSON Merge Operations', () => {
       )
     })
 
-    it('should work with table columns merging with plain objects', () => {
-      const additionalData = sql<{ some: 'json' }>`'{"some": "json"}'::jsonb`
-      const mergeResult = jsonMerge(table.jsoncol, additionalData)
-      const query = dialect.sqlToQuery(mergeResult)
-
-      expect(query.params).toEqual([])
-      expect(query.sql).toBe(
-        `coalesce("test"."jsoncol", 'null'::jsonb) || coalesce('{"some": "json"}'::jsonb, 'null'::jsonb)`,
-      )
+    it('keeps the output unknown when the SQL overlay has no declared type', () => {
+      const result = jsonMerge(table.jsoncol, sql`'{"other":"json"}'::jsonb`)
+      expectTypeOf(result).toEqualTypeOf<SQL<unknown>>()
     })
   })
 })

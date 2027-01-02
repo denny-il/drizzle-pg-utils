@@ -23,7 +23,7 @@ const rows = await db
     firstTag: profile.user.preferences.tags[0].$value,
   })
   .from(users)
-  .where(eq(profile.user.preferences.theme.$value, 'dark'))
+  .where(eq(profile.user.preferences.theme.$text, 'dark'))
 ```
 
 - `.$value` extracts JSONB; `.$text` extracts text. Refs are also SQL expressions themselves (`getSQL()`), so a bare ref can be used where Drizzle accepts SQL; prefer the explicit terminals in examples.
@@ -43,7 +43,7 @@ await db
 - `.$set(value, createMissing?)` writes one path (`createMissing` defaults to `true` for the final segment).
 - `.$delete()` removes the path.
 - `.$push(...values)` appends to an array path; SQL `NULL` and JSON `null` targets become `[]`.
-- `.$merge(value)` applies JSONB `||` at the path; missing and JSON `null` targets are treated as `{}`.
+- `.$merge(value)` applies JSONB `||`. A missing or null nested target starts as `{}`. At the root it follows `json.merge`, which normalizes SQL `NULL` to JSON `null`.
 - `.$coalesce(fallback)` reads the path with a fallback for SQL `NULL` / JSON `null`.
 - `.$default(value)` fills a missing or null intermediate branch, then continues navigation: `profile.metadata.$default({}).lastLogin.$set(...)`. It is only offered on nullable object paths.
 
@@ -61,7 +61,7 @@ await db.update(users).set({
 })
 ```
 
-A step must return a finished SQL expression or a `$default(...)` continuation. `json.pipe(source, ...ops)` is the equivalent standalone form. `setPipe(...)` is deprecated in favor of `$pipe`.
+A step must return a finished SQL expression or a `$default(...)` continuation. `json.pipe(source, ...ops)` is the equivalent standalone form.
 
 ## Containment
 
